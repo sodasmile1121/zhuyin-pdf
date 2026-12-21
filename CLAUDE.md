@@ -218,6 +218,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - The output is a re-laid-out reading edition, not the original layout
 - Not supported for now: scanned files, tables without borders
 - **Tables are kept as they are, but the characters in them get no zhuyin**
+  (Both notices live on the terms page `/legal` and in the result and error messages, not in the home page footer: the author removed them from the footer to keep it short.)
 - Files are deleted automatically after 24 hours
 - Users are responsible for the copyright of what they upload
 - A source-code link (AGPL)
