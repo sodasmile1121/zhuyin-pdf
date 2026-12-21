@@ -1,6 +1,6 @@
 """Per-IP daily conversion limit plus a site-wide daily cap.
-Phase 1: in-memory version (valid within a single process only; for local development and tests).
-Phase 4 swaps in Firestore (same interface); the counter key is HMAC(secret, date|IP), so no plaintext IP is stored."""
+InMemoryLimiter is valid within a single process only (local development and tests).
+FirestoreLimiter is shared by all instances (production). In both, the counter key is HMAC(secret, date|IP), so no plaintext IP is stored."""
 import hashlib
 import hmac
 import threading
@@ -44,3 +44,49 @@ class InMemoryLimiter:
                 raise RateLimited("ip", resets_at)
             self._counts[gk] = self._counts.get(gk, 0) + 1
             self._counts[ik] = self._counts.get(ik, 0) + 1
+
+
+class FirestoreLimiter:
+    """Same interface as InMemoryLimiter, but counters live in Firestore so every Cloud Run instance sees them.
+
+    One document per (scope, day, IP-hash) plus one per (scope, day) for the site-wide cap. Each document carries an
+    `expires_at` field; add a Firestore TTL policy on that field so old counters delete themselves.
+    The check and the increment happen in one transaction, so concurrent requests cannot slip past the limit.
+    """
+
+    COLLECTION = "ratelimits"
+
+    def __init__(self, per_ip: int, global_limit: int, secret: str, scope: str, client=None):
+        if client is None:
+            from google.cloud import firestore         # imported lazily: not needed for local development
+            client = firestore.Client()
+        from google.cloud import firestore as _fs
+        self.db = client
+        self.per_ip, self.global_limit, self.secret, self.scope = per_ip, global_limit, secret.encode(), scope
+        self._transactional = _fs.transactional
+
+    def _key(self, ip: str, day: str) -> str:
+        return hmac.new(self.secret, f"{self.scope}|{day}|{ip}".encode(), hashlib.sha256).hexdigest()[:32]
+
+    def consume(self, ip: str) -> None:
+        if not self.per_ip and not self.global_limit:
+            return
+        day, resets_at = _today()
+        col = self.db.collection(self.COLLECTION)
+        grefs = col.document(f"{self.scope}-{day}-global")
+        irefs = col.document(f"{self.scope}-{day}-{self._key(ip, day)}")
+        expires = resets_at + timedelta(days=1)         # keep a day past the reset, then the TTL policy removes it
+        per_ip, global_limit = self.per_ip, self.global_limit
+
+        @self._transactional
+        def run(txn):
+            g = grefs.get(transaction=txn).to_dict() or {}
+            i = irefs.get(transaction=txn).to_dict() or {}
+            if global_limit and g.get("count", 0) >= global_limit:
+                raise RateLimited("global", resets_at)
+            if per_ip and i.get("count", 0) >= per_ip:
+                raise RateLimited("ip", resets_at)
+            txn.set(grefs, {"count": g.get("count", 0) + 1, "expires_at": expires})
+            txn.set(irefs, {"count": i.get("count", 0) + 1, "expires_at": expires})
+
+        run(self.db.transaction())

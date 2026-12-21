@@ -1,0 +1,15 @@
+.git
+.venv
+.claude
+__pycache__
+*.pyc
+.pytest_cache
+eval
+eval_private
+test_pdfs
+test_output
+feedback
+tests
+scripts
+*.log
+.DS_Store

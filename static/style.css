@@ -125,3 +125,12 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
   .result-note { margin-left: auto; margin-right: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Footer links and the legal page */
+.foot-links a, .legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.foot-links { margin-top: 8px; }
+.legal h1 { font-size: 1.6rem; margin: 0 0 6px; }
+.legal h2 { font-size: 1.15rem; margin: 28px 0 8px; }
+.legal p, .legal li { line-height: 1.8; }
+.legal ul { padding-left: 1.3em; margin: 6px 0; }
+.legal .back { display: inline-block; margin-bottom: 16px; }

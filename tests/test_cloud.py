@@ -1,0 +1,196 @@
+"""Tests for the production pieces: config safety checks, Cloud Storage and Firestore backends (with fakes),
+the purge endpoint and the legal page. Nothing here talks to Google Cloud."""
+import os
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.limits import FirestoreLimiter, RateLimited
+from app.main import create_app
+from app.storage import GcsStorage
+
+
+class FakeBlob:
+    def __init__(self, bucket, name):
+        self.bucket, self.name, self.data, self.time_created = bucket, name, None, None
+
+    def upload_from_string(self, data, content_type=None):
+        self.data, self.time_created = data, datetime.now(timezone.utc)
+        self.bucket.blobs[self.name] = self
+
+    def download_as_bytes(self):
+        return self.data
+
+    def delete(self):
+        self.bucket.blobs.pop(self.name, None)
+
+
+class FakeBucket:
+    def __init__(self):
+        self.blobs = {}
+
+    def blob(self, name):
+        return FakeBlob(self, name)
+
+    def get_blob(self, name):
+        return self.blobs.get(name)
+
+
+class FakeGcsClient:
+    def __init__(self):
+        self._bucket = FakeBucket()
+
+    def bucket(self, _name):
+        return self._bucket
+
+    def list_blobs(self, bucket):
+        return list(bucket.blobs.values())
+
+
+class GcsStorageTest(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeGcsClient()
+        self.storage = GcsStorage("b", 24, client=self.client)
+
+    def test_roundtrip_and_kinds(self):
+        rid = self.storage.save(b"%PDF-x", b"jpg")
+        self.assertEqual(self.storage.read(rid), b"%PDF-x")
+        self.assertEqual(self.storage.read(rid, "thumb"), b"jpg")
+        self.assertGreater(self.storage.expires_at(rid), time.time())
+
+    def test_bad_id_and_missing(self):
+        self.assertIsNone(self.storage.read("../etc/passwd"))
+        self.assertIsNone(self.storage.read("a" * 30))
+
+    def test_expired_is_refused_and_purged(self):
+        rid = self.storage.save(b"x", b"y")
+        for b in self.client._bucket.blobs.values():
+            b.time_created = datetime.fromtimestamp(time.time() - 25 * 3600, timezone.utc)
+        self.assertEqual(self.storage.purge(), 2)
+        self.assertIsNone(self.storage.read(rid))
+
+
+class FakeDoc:
+    def __init__(self, store, key):
+        self.store, self.key = store, key
+
+    def get(self, transaction=None):
+        d = self.store.get(self.key)
+        return type("Snap", (), {"to_dict": lambda s: dict(d) if d else None})()
+
+
+class FakeTxn:
+    def __init__(self, store):
+        self.store = store
+
+    def set(self, ref, data):
+        self.store[ref.key] = data
+
+
+class FakeFirestore:
+    def __init__(self):
+        self.store = {}
+
+    def collection(self, _name):
+        return type("Col", (), {"document": lambda s, k: FakeDoc(self.store, k)})()
+
+    def transaction(self):
+        return FakeTxn(self.store)
+
+
+class FirestoreLimiterTest(unittest.TestCase):
+    def make(self, per_ip, global_limit, scope="convert", db=None):
+        lim = FirestoreLimiter(per_ip, global_limit, "secret", scope, client=db or FakeFirestore())
+        lim._transactional = lambda f: (lambda txn: f(txn))      # no real transactions without Firestore
+        return lim
+
+    def test_per_ip_limit(self):
+        lim = self.make(2, 0)
+        lim.consume("1.1.1.1")
+        lim.consume("1.1.1.1")
+        with self.assertRaises(RateLimited) as cm:
+            lim.consume("1.1.1.1")
+        self.assertEqual(cm.exception.scope, "ip")
+        lim.consume("2.2.2.2")                                   # another IP is unaffected
+
+    def test_global_limit(self):
+        lim = self.make(0, 2)
+        lim.consume("1.1.1.1")
+        lim.consume("2.2.2.2")
+        with self.assertRaises(RateLimited) as cm:
+            lim.consume("3.3.3.3")
+        self.assertEqual(cm.exception.scope, "global")
+
+    def test_no_plaintext_ip_and_ttl_field(self):
+        db = FakeFirestore()
+        self.make(5, 5, db=db).consume("203.0.113.9")
+        self.assertTrue(all("203.0.113.9" not in k for k in db.store))
+        self.assertTrue(all("expires_at" in v for v in db.store.values()))
+
+    def test_scopes_do_not_share_counters(self):
+        db = FakeFirestore()
+        self.make(1, 0, "convert", db).consume("1.1.1.1")
+        self.make(1, 0, "feedback", db).consume("1.1.1.1")       # would raise if the scopes collided
+
+
+class ProductionConfigTest(unittest.TestCase):
+    def test_unsafe_defaults_refuse_to_start(self):
+        with self.assertRaises(RuntimeError) as cm:
+            Settings(production=True).check_production()
+        msg = str(cm.exception)
+        for needle in ("ZHUYIN_IP_SECRET", "gcs", "firestore", "DAILY_LIMIT", "TRUST_PROXY", "CONTACT_EMAIL"):
+            self.assertIn(needle, msg)
+
+    def test_safe_settings_pass(self):
+        os.environ["ZHUYIN_IP_SECRET"] = "x"
+        try:
+            Settings(production=True, storage_backend="gcs", gcs_bucket="b", limiter_backend="firestore",
+                     daily_limit_per_ip=5, daily_limit_global=100, trust_proxy_header=True,
+                     contact_email="a@example.com").check_production()
+        finally:
+            del os.environ["ZHUYIN_IP_SECRET"]
+
+    def test_development_is_unrestricted(self):
+        Settings().check_production()
+
+
+class PagesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def client(self, **kw):
+        return TestClient(create_app(Settings(storage_dir=self.tmp.name, mp_start="fork", **kw)))
+
+    def test_legal_page_fills_contact_and_source(self):
+        r = self.client(contact_email="help@example.com", source_url="https://example.com/src").get("/legal")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("help@example.com", r.text)
+        self.assertIn("https://example.com/src", r.text)
+        self.assertNotIn("__CONTACT__", r.text)
+        self.assertNotIn("__SOURCE__", r.text)
+
+    def test_home_has_source_link_and_terms_link(self):
+        r = self.client(source_url="https://example.com/src").get("/")
+        self.assertIn('href="https://example.com/src"', r.text)
+        self.assertIn('href="/legal"', r.text)
+        self.assertNotIn("__SOURCE__", r.text)
+
+    def test_purge_endpoint_requires_token(self):
+        c = self.client(purge_token="s3cret")
+        self.assertEqual(c.post("/internal/purge").status_code, 404)
+        self.assertEqual(c.post("/internal/purge", headers={"Authorization": "Bearer wrong"}).status_code, 404)
+        r = c.post("/internal/purge", headers={"Authorization": "Bearer s3cret"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("deleted", r.json())
+
+    def test_purge_endpoint_disabled_without_token(self):
+        self.assertEqual(self.client().post("/internal/purge", headers={"Authorization": "Bearer "}).status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

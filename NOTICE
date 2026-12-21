@@ -6,4 +6,4 @@ The code of this project is licensed under AGPL-3.0 (see LICENSE). The following
 - pdf-lib 1.17.1 (MIT License, Copyright (c) 2019 Andrew Dillon): static/vendor/pdf-lib.min.js;
   full licence text in static/vendor/pdf-lib.LICENSE.md. Used in the browser to slice out the pages the user selected before uploading.
 - PyMuPDF (AGPL-3.0 / Artifex commercial licence), pypinyin (MIT), reportlab (BSD),
-  opencc-python-reimplemented (Apache-2.0), FastAPI / Uvicorn (MIT / BSD): used as packages; see requirements.txt.
+  opencc-python-reimplemented (Apache-2.0), google-cloud-storage / google-cloud-firestore (Apache-2.0), FastAPI / Uvicorn (MIT / BSD): used as packages; see requirements.txt.

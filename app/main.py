@@ -20,16 +20,17 @@ from typing import Optional
 
 import fitz
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
-from app.limits import InMemoryLimiter, RateLimited
+from app.limits import FirestoreLimiter, InMemoryLimiter, RateLimited
 from app.log import log_event
 from app.runner import ConvertError, run_conversion
-from app.storage import LocalStorage
+from app.storage import GcsStorage, LocalStorage
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+PAGES_DIR = Path(__file__).resolve().parent / "pages"
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -74,10 +75,20 @@ def _client_ip(request: Request, trust_proxy: bool) -> str:
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     cfg = settings or Settings()
-    storage = LocalStorage(cfg.storage_dir, cfg.result_ttl_hours)
-    limiter = InMemoryLimiter(cfg.daily_limit_per_ip, cfg.daily_limit_global, cfg.ip_secret)
+    cfg.check_production()
+    if cfg.storage_backend == "gcs":
+        storage = GcsStorage(cfg.gcs_bucket, cfg.result_ttl_hours)
+    else:
+        storage = LocalStorage(cfg.storage_dir, cfg.result_ttl_hours)
+
+    def make_limiter(per_ip: int, global_limit: int, scope: str):
+        if cfg.limiter_backend == "firestore":
+            return FirestoreLimiter(per_ip, global_limit, cfg.ip_secret, scope)
+        return InMemoryLimiter(per_ip, global_limit, cfg.ip_secret)
+
+    limiter = make_limiter(cfg.daily_limit_per_ip, cfg.daily_limit_global, "convert")
     slots = asyncio.Semaphore(cfg.concurrency)
-    feedback_limiter = InMemoryLimiter(cfg.feedback_daily_limit_per_ip, cfg.feedback_daily_limit_global, cfg.ip_secret)
+    feedback_limiter = make_limiter(cfg.feedback_daily_limit_per_ip, cfg.feedback_daily_limit_global, "feedback")
     feedback_lock = threading.Lock()
 
     @contextlib.asynccontextmanager
@@ -109,7 +120,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/")
     async def index():
-        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", _static_version())
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", _static_version()).replace("__SOURCE__", cfg.source_url)
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/convert")
@@ -178,7 +189,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     thumb = out_doc[0].get_pixmap(dpi=THUMB_DPI, alpha=False).tobytes("jpeg", jpg_quality=80)
             except Exception:
                 thumb = None                               # a failed thumbnail doesn't affect the conversion result
-            rid = storage.save(data, thumb)
+            rid = await asyncio.to_thread(storage.save, data, thumb)
+            expires_at = await asyncio.to_thread(storage.expires_at, rid)
             notes = result["notes"]
             fields.update(result="success", output_pages=result["output_pages"], output_bytes=len(data),
                           tables=notes["tables_kept_as_image"], kept_as_image=notes["regions_kept_as_image"],
@@ -189,7 +201,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "id": rid,
                 "download_url": f"/api/download/{rid}",
                 "thumbnail_url": f"/api/thumbnail/{rid}" if thumb else None,
-                "expires_at": datetime.fromtimestamp(storage.expires_at(rid), timezone.utc).isoformat(),
+                "expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
                 "total_pages": result["total_pages"],
                 "source_pages": result["source_pages"],
                 "output_pages": result["output_pages"],
@@ -202,12 +214,28 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/api/download/{rid}")
     async def download(rid: str):
-        p = storage.path(rid)
-        if p is None:
+        data = await asyncio.to_thread(storage.read, rid)
+        if data is None:
             return _error("not_found", "找不到這個檔案，可能已經超過 24 小時被刪除了。", 404)
-        return FileResponse(p, media_type="application/pdf", filename="zhuyin.pdf",
-                            headers={"Cache-Control": "no-store",
-                                     "Content-Disposition": "attachment; filename=\"zhuyin.pdf\"; filename*=UTF-8''%E6%B3%A8%E9%9F%B3%E7%89%88.pdf"})
+        return Response(data, media_type="application/pdf",
+                        headers={"Cache-Control": "no-store",
+                                 "Content-Disposition": "attachment; filename=\"zhuyin.pdf\"; filename*=UTF-8''%E6%B3%A8%E9%9F%B3%E7%89%88.pdf"})
+
+    @app.post("/internal/purge")
+    async def purge(request: Request):
+        """Delete expired results. Called hourly by Cloud Scheduler (scale-to-zero means the in-process loop may not be running)."""
+        token = request.headers.get("authorization", "")
+        if not cfg.purge_token or not secrets.compare_digest(token, f"Bearer {cfg.purge_token}"):
+            return _error("not_found", "Not found", 404)
+        n = await asyncio.to_thread(storage.purge)
+        log_event("INFO", event="purge", deleted=n)
+        return {"deleted": n}
+
+    @app.get("/legal")
+    async def legal():
+        html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8")
+        html = html.replace("__CONTACT__", cfg.contact_email or "（尚未設定）").replace("__SOURCE__", cfg.source_url)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/feedback")
     async def feedback(request: Request):
@@ -262,10 +290,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/api/thumbnail/{rid}")
     async def thumbnail(rid: str):
-        p = storage.path(rid, "thumb")
-        if p is None:
+        data = await asyncio.to_thread(storage.read, rid, "thumb")
+        if data is None:
             return _error("not_found", "找不到縮圖，可能已經超過 24 小時被刪除了。", 404)
-        return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
     return app
