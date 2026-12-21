@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>聯絡我們｜注音 PDF</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233e6b55'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white' font-family='serif'%3E注%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css?v=__V__">
+</head>
+<body class="page">
+  <div class="page-wrap">
+    <nav class="page-top"><a href="/">← 回到注音 PDF</a><a href="/legal">使用條款與隱私說明</a></nav>
+    <h1 class="page-title">聯絡我們</h1>
+
+    <div class="sheet">
+      <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
+        <div>
+          <span class="lbl">這次想說的是</span>
+          <div class="kind-row">
+            <label><input type="radio" name="kind" value="contact" checked><span>一般問題或建議</span></label>
+            <label><input type="radio" name="kind" value="copyright"><span>權利人通知（著作權）</span></label>
+          </div>
+        </div>
+
+        <div>
+          <label class="lbl" for="c-message">內容</label>
+          <textarea id="c-message" class="tx" maxlength="5000" aria-describedby="c-message-hint"></textarea>
+          <p class="hint" id="c-message-hint">請至少寫 10 個字。</p>
+        </div>
+
+        <div id="link-box" hidden>
+          <label class="lbl" for="c-link">相關的轉換結果下載連結（有的話）</label>
+          <input type="text" id="c-link" class="tx" maxlength="300" placeholder="https://…/api/download/…">
+          <p class="hint">轉換結果會在 24 小時後自動刪除，所以超過一天的檔案通常已經不存在。</p>
+        </div>
+
+        <div>
+          <label class="lbl" for="c-contact" id="c-contact-label">你的電子郵件（我們要回覆你時使用）</label>
+          <input type="email" id="c-contact" class="tx" maxlength="200" autocomplete="email" placeholder="you@example.com">
+          <p class="hint" id="c-contact-hint">選填，但沒有留的話，我們就沒辦法回覆你。</p>
+        </div>
+
+        <input type="text" id="c-website" class="fb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+
+        <p id="c-error" class="msg-error" role="alert" hidden></p>
+        <p id="c-ok" class="msg-ok" role="status" hidden><strong>我們收到了，謝謝你。</strong><br>如果你有留電子郵件，我們會儘快回覆。</p>
+        <button type="submit" id="c-send" class="btn">送出</button>
+        <p class="hint">我們不會收集你的 IP，也不會收到你的檔案。你填的聯絡方式只用來回覆這件事，詳見<a href="/legal#privacy">隱私說明</a>。</p>
+        __EMAIL__
+      </form>
+    </div>
+  </div>
+  <script src="/static/contact.js?v=__V__"></script>
+</body>
+</html>

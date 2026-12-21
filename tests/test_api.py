@@ -259,14 +259,33 @@ class TestFeedback(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (200, {"ok": True}))
         (rec,) = self.records()
         self.assertEqual((rec["kind"], rec["contact"], rec["error_code"], rec["ua"]), ("problem", "a@example.com", "file_too_large", "TestBrowser/1.0"))
-        self.assertEqual(set(rec), {"time", "kind", "message", "contact", "word", "reading", "error_code", "ua", "request_id"})   # no IP, filename or file contents
+        self.assertEqual(set(rec), {"time", "kind", "message", "contact", "link", "word", "reading", "error_code", "ua", "request_id"})   # no IP, filename or file contents
 
     def test_validation(self):
         self.assertEqual(self.send(message="好").status_code, 400)
         self.assertEqual(self.send(message="字" * 2001).status_code, 400)
         self.assertEqual(self.client.post("/api/feedback", content=b"not json").status_code, 400)
-        self.assertEqual(self.client.post("/api/feedback", content=b"x" * 9000).status_code, 413)
+        self.assertEqual(self.client.post("/api/feedback", content=b"x" * 21000).status_code, 413)
         self.assertEqual(self.records(), [])
+
+    def test_contact_page_kinds(self):
+        post = lambda **kw: self.client.post("/api/feedback", json=kw)
+        # a copyright notice needs a valid reply address
+        self.assertEqual(post(kind="copyright", message="這份內容是我的著作，請處理。").status_code, 400)
+        self.assertEqual(post(kind="copyright", message="這份內容是我的著作，請處理。", contact="not-an-email").status_code, 400)
+        r = post(kind="copyright", message="這份內容是我的著作，請處理。" * 100, contact="owner@example.com", link="https://x.example/api/download/abc")
+        self.assertEqual(r.status_code, 200)
+        # a general message may be left without an address, but is longer-limited at 5000 characters and needs 10
+        self.assertEqual(post(kind="contact", message="太短了").status_code, 400)
+        self.assertEqual(post(kind="contact", message="字" * 5001).status_code, 400)
+        self.assertEqual(post(kind="contact", message="想問可不可以支援更大的檔案。").status_code, 200)
+        recs = self.records()
+        self.assertEqual([r["kind"] for r in recs], ["copyright", "contact"])
+        self.assertEqual(recs[0]["link"], "https://x.example/api/download/abc")
+        self.assertEqual(recs[1]["link"], "")
+        # the link field is ignored for the ordinary feedback kinds
+        post(kind="problem", message="頁面打不開。", link="https://x.example")
+        self.assertEqual(self.records()[-1]["link"], "")
 
     def test_zhuyin_report_needs_a_word_but_not_a_message(self):
         r = self.client.post("/api/feedback", json={"kind": "zhuyin", "message": "", "word": "夕陽", "reading": "ㄒㄧˋ"})

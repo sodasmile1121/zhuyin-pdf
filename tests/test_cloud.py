@@ -158,15 +158,14 @@ class ProductionConfigTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             Settings(production=True).check_production()
         msg = str(cm.exception)
-        for needle in ("ZHUYIN_IP_SECRET", "gcs", "firestore", "DAILY_LIMIT", "TRUST_PROXY", "CONTACT_EMAIL"):
+        for needle in ("ZHUYIN_IP_SECRET", "gcs", "firestore", "DAILY_LIMIT", "TRUST_PROXY"):
             self.assertIn(needle, msg)
 
     def test_safe_settings_pass(self):
         os.environ["ZHUYIN_IP_SECRET"] = "x"
         try:
             Settings(production=True, storage_backend="gcs", gcs_bucket="b", limiter_backend="firestore",
-                     daily_limit_per_ip=5, daily_limit_global=100, trust_proxy_header=True,
-                     contact_email="a@example.com").check_production()
+                     daily_limit_per_ip=5, daily_limit_global=100, trust_proxy_header=True).check_production()
         finally:
             del os.environ["ZHUYIN_IP_SECRET"]
 
@@ -182,13 +181,25 @@ class PagesTest(unittest.TestCase):
     def client(self, **kw):
         return TestClient(create_app(Settings(storage_dir=self.tmp.name, mp_start="fork", **kw)))
 
-    def test_legal_page_fills_contact_and_source(self):
-        r = self.client(contact_email="help@example.com", source_url="https://example.com/src").get("/legal")
+    def test_legal_page_has_source_and_links_to_contact(self):
+        r = self.client(source_url="https://example.com/src").get("/legal")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("help@example.com", r.text)
         self.assertIn("https://example.com/src", r.text)
-        self.assertNotIn("__CONTACT__", r.text)
+        self.assertIn('href="/contact"', r.text)
         self.assertNotIn("__SOURCE__", r.text)
+        self.assertNotIn("__V__", r.text)
+
+    def test_contact_page_hides_email_unless_configured(self):
+        none = self.client().get("/contact")
+        self.assertEqual(none.status_code, 200)
+        self.assertNotIn("mailto:", none.text)
+        self.assertNotIn("__EMAIL__", none.text)
+        shown = self.client(contact_email="help@example.com").get("/contact")
+        self.assertIn("mailto:help@example.com", shown.text)
+
+    def test_contact_email_is_escaped(self):
+        r = self.client(contact_email='"><script>x</script>').get("/contact")
+        self.assertNotIn("<script>x</script>", r.text)
 
     def test_home_has_source_link_and_terms_link(self):
         r = self.client(source_url="https://example.com/src").get("/")

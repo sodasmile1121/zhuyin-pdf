@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+import html as html_lib
+
 import fitz
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -46,8 +48,11 @@ def _static_version() -> str:
     """Latest modification time of the static files; appended to URLs (?v=) so any change forces a re-download."""
     return str(int(max(p.stat().st_mtime for p in STATIC_DIR.rglob("*") if p.is_file())))
 MAX_PAGES_PARAM_LEN = 200
-FEEDBACK_MAX_BODY = 8192
-FEEDBACK_KINDS = {"zhuyin", "problem", "feature", "other"}
+FEEDBACK_MAX_BODY = 20000                         # 5000 CJK characters are up to 15000 bytes in UTF-8
+FEEDBACK_KINDS = {"zhuyin", "problem", "feature", "other", "copyright", "contact"}
+LONG_KINDS = {"copyright", "contact"}            # sent from the contact page; may be longer
+LONG_MSG_MIN, LONG_MSG_MAX, LINK_MAX = 10, 5000, 300
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,200}\.[^@\s]{2,30}$")
 FEEDBACK_WORD_MAX, FEEDBACK_READING_MAX = 200, 100
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
@@ -244,9 +249,16 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/legal")
     async def legal():
-        html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8")
-        html = html.replace("__CONTACT__", cfg.contact_email or "（尚未設定）").replace("__SOURCE__", cfg.source_url)
-        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+        html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8").replace("__SOURCE__", cfg.source_url)
+        return HTMLResponse(html.replace("__V__", _static_version()), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/contact")
+    async def contact():
+        """Contact page with a form (posts to /api/feedback). An e-mail address is shown only if the operator configured one."""
+        email = (f'<p class="note">也可以寄信到 <a href="mailto:{html_lib.escape(cfg.contact_email)}">{html_lib.escape(cfg.contact_email)}</a>。</p>'
+                 if cfg.contact_email else "")
+        html = (PAGES_DIR / "contact.html").read_text(encoding="utf-8").replace("__EMAIL__", email)
+        return HTMLResponse(html.replace("__V__", _static_version()), headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/feedback")
     async def feedback(request: Request):
@@ -269,24 +281,30 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if clean(data.get("website"), 100):                         # Honeypot field: humans can't see it, bots fill it in
             return JSONResponse({"ok": True})                       # pretend success, store nothing
         kind = data.get("kind") if data.get("kind") in FEEDBACK_KINDS else "other"
-        message = clean(data.get("message"), FEEDBACK_MSG_MAX + 1)
+        long_kind = kind in LONG_KINDS
+        msg_min, msg_max = (LONG_MSG_MIN, LONG_MSG_MAX) if long_kind else (FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX)
+        message = clean(data.get("message"), msg_max + 1)
+        contact = clean(data.get("contact"), FEEDBACK_CONTACT_MAX)
+        link = clean(data.get("link"), LINK_MAX) if long_kind else ""
         word, reading = clean(data.get("word"), FEEDBACK_WORD_MAX), clean(data.get("reading"), FEEDBACK_READING_MAX)
         if kind == "zhuyin":                                        # "zhuyin is wrong": must name the character/word; extra detail is optional
             if not word:
                 return _error("invalid_feedback", "請告訴我們是哪個字或哪個詞的注音不對。", 400)
         else:
             word = reading = ""
-            if len(message) < FEEDBACK_MSG_MIN:
-                return _error("invalid_feedback", f"請至少寫 {FEEDBACK_MSG_MIN} 個字，讓我們知道發生了什麼事。", 400)
-        if len(message) > FEEDBACK_MSG_MAX:
-            return _error("invalid_feedback", f"內容太長了（上限 {FEEDBACK_MSG_MAX} 字），請精簡一點。", 400)
+            if len(message) < msg_min:
+                return _error("invalid_feedback", f"請至少寫 {msg_min} 個字，讓我們知道發生了什麼事。", 400)
+        if kind == "copyright" and not _EMAIL.match(contact):
+            return _error("invalid_feedback", "請留下你的電子郵件，我們才能回覆你。", 400)
+        if len(message) > msg_max:
+            return _error("invalid_feedback", f"內容太長了（上限 {msg_max} 字），請精簡一點。", 400)
         try:
             feedback_limiter.consume(_client_ip(request, cfg.trust_proxy_header))
         except RateLimited as e:
             return _error("rate_limited", "今天送出的回饋次數太多了，請明天再來。", 429, {"resets_at": e.resets_at.isoformat()})
 
         record = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind, "message": message,
-                  "contact": clean(data.get("contact"), FEEDBACK_CONTACT_MAX),
+                  "contact": contact, "link": link,
                   "word": word, "reading": reading,
                   "error_code": clean(data.get("error_code"), 60), "ua": clean(data.get("ua"), 200),
                   "request_id": data.get("request_id") if isinstance(data.get("request_id"), str) and _REQ_ID.match(data["request_id"]) else ""}

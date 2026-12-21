@@ -33,7 +33,7 @@ class Settings:
     limiter_backend: str = field(default_factory=lambda: os.environ.get("ZHUYIN_LIMITER_BACKEND", "memory"))
     # Bearer token for POST /internal/purge (called hourly by Cloud Scheduler); the endpoint is disabled when empty
     purge_token: str = field(default_factory=lambda: os.environ.get("ZHUYIN_PURGE_TOKEN", "").strip())
-    # Shown on the legal page so rights holders can reach us; supplied by the operator, never hard-coded
+    # Optional. The contact page has a form, so an address is shown there only when this is set (never hard-coded)
     contact_email: str = field(default_factory=lambda: os.environ.get("ZHUYIN_CONTACT_EMAIL", ""))
     source_url: str = field(default_factory=lambda: os.environ.get("ZHUYIN_SOURCE_URL", "https://github.com/sodasmile1121/zhuyin-pdf"))
     # Umami Cloud website ID (a UUID). When empty, no analytics script is loaded at all.
@@ -60,8 +60,6 @@ class Settings:
             problems.append("ZHUYIN_DAILY_LIMIT_PER_IP and ZHUYIN_DAILY_LIMIT_GLOBAL must be non-zero")
         if not self.trust_proxy_header:
             problems.append("ZHUYIN_TRUST_PROXY=1 is required (otherwise every visitor shares the proxy's IP and the per-IP limit)")
-        if not self.contact_email:
-            problems.append("ZHUYIN_CONTACT_EMAIL is not set")
         if problems:
             raise RuntimeError("Unsafe production configuration: " + "; ".join(problems))
 
