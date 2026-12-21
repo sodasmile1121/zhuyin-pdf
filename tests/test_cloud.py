@@ -131,6 +131,22 @@ class FirestoreLimiterTest(unittest.TestCase):
         self.assertTrue(all("203.0.113.9" not in k for k in db.store))
         self.assertTrue(all("expires_at" in v for v in db.store.values()))
 
+    def test_refund_gives_back_ip_and_global_quota(self):
+        lim = self.make(1, 1)
+        lim.consume("1.1.1.1")
+        with self.assertRaises(RateLimited):
+            lim.consume("1.1.1.1")
+        lim.refund("1.1.1.1")
+        lim.consume("1.1.1.1")                                   # allowed again
+
+    def test_refund_never_goes_below_zero(self):
+        lim = self.make(2, 2)
+        lim.refund("1.1.1.1")
+        lim.consume("1.1.1.1")
+        lim.consume("1.1.1.1")
+        with self.assertRaises(RateLimited):
+            lim.consume("1.1.1.1")
+
     def test_scopes_do_not_share_counters(self):
         db = FakeFirestore()
         self.make(1, 0, "convert", db).consume("1.1.1.1")

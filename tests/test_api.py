@@ -210,6 +210,23 @@ class TestRateLimit(ApiTest):
         self.assertEqual((r.status_code, self.error_code(r)), (429, "rate_limited"))
         self.assertIn("resets_at", r.json()["error"]["details"])
 
+    def test_scanned_pdf_does_not_spend_quota(self):
+        doc = fitz.open()
+        page = doc.new_page()
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), False)
+        pix.set_rect(pix.irect, (200, 200, 200))
+        page.insert_image(page.rect, pixmap=pix)                  # an image only: no text layer, like a scan
+        scanned = doc.tobytes()
+        doc.close()
+        s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_per_ip=1, daily_limit_global=1)
+        client = TestClient(create_app(s))
+        for _ in range(3):                                          # more attempts than the limit
+            r = self.post(scanned, client=client)
+            self.assertEqual((r.status_code, self.error_code(r)), (422, "scanned_pdf"))
+        self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)   # the quota is still intact
+        r = self.post(make_pdf(1), client=client)
+        self.assertEqual((r.status_code, self.error_code(r)), (429, "rate_limited"))
+
     def test_global_limit(self):
         s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_global=1)
         client = TestClient(create_app(s))

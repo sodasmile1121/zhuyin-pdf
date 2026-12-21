@@ -183,6 +183,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                        else "今天的服務量已經到上限，請明天再來（台北時間午夜重置）。")
                 return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
             except ConvertError as e:
+                if e.code == "scanned_pdf":                      # not a real conversion: don't charge the daily quota
+                    try:
+                        await asyncio.to_thread(limiter.refund, ip)
+                    except Exception:
+                        pass                                    # a failed refund must not hide the real error
                 return fail(e.code, e.message, e.status, e.details)
             finally:
                 slots.release()

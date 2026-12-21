@@ -45,6 +45,16 @@ class InMemoryLimiter:
             self._counts[gk] = self._counts.get(gk, 0) + 1
             self._counts[ik] = self._counts.get(ik, 0) + 1
 
+    def refund(self, ip: str) -> None:
+        """Give back one unit (used when the request turned out not to be a real conversion, e.g. a scanned PDF)."""
+        if not self.per_ip and not self.global_limit:
+            return
+        day, _ = _today()
+        with self._lock:
+            for k in (f"{day}:global", f"{day}:{self._key(ip, day)}"):
+                if self._counts.get(k, 0) > 0:
+                    self._counts[k] -= 1
+
 
 class FirestoreLimiter:
     """Same interface as InMemoryLimiter, but counters live in Firestore so every Cloud Run instance sees them.
@@ -88,5 +98,23 @@ class FirestoreLimiter:
                 raise RateLimited("ip", resets_at)
             txn.set(grefs, {"count": g.get("count", 0) + 1, "expires_at": expires})
             txn.set(irefs, {"count": i.get("count", 0) + 1, "expires_at": expires})
+
+        run(self.db.transaction())
+
+    def refund(self, ip: str) -> None:
+        """Give back one unit (used when the request turned out not to be a real conversion, e.g. a scanned PDF)."""
+        if not self.per_ip and not self.global_limit:
+            return
+        day, resets_at = _today()
+        col = self.db.collection(self.COLLECTION)
+        refs = [col.document(f"{self.scope}-{day}-global"), col.document(f"{self.scope}-{day}-{self._key(ip, day)}")]
+        expires = resets_at + timedelta(days=1)
+
+        @self._transactional
+        def run(txn):
+            snaps = [r.get(transaction=txn).to_dict() or {} for r in refs]
+            for ref, data in zip(refs, snaps):
+                if data.get("count", 0) > 0:
+                    txn.set(ref, {"count": data["count"] - 1, "expires_at": expires})
 
         run(self.db.transaction())
