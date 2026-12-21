@@ -205,3 +205,26 @@ class PagesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UmamiTest(unittest.TestCase):
+    def client(self, **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return TestClient(create_app(Settings(storage_dir=tmp.name, mp_start="fork", **kw)))
+
+    def test_no_script_without_id(self):
+        r = self.client().get("/")
+        self.assertNotIn("umami", r.text)
+        self.assertNotIn("__UMAMI__", r.text)
+
+    def test_script_with_valid_id(self):
+        uid = "123e4567-e89b-12d3-a456-426614174000"
+        r = self.client(umami_website_id=uid).get("/")
+        self.assertIn(f'data-website-id="{uid}"', r.text)
+        self.assertIn('data-do-not-track="true"', r.text)
+
+    def test_invalid_id_is_ignored_not_injected(self):
+        r = self.client(umami_website_id='"><script>alert(1)</script>').get("/")
+        self.assertNotIn("alert(1)", r.text)
+        self.assertNotIn("umami.is", r.text)

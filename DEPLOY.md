@@ -113,3 +113,23 @@ gcloud scheduler jobs create http zhuyin-purge --location=$REGION --schedule="0 
 4. Cloud Logging: filter `jsonPayload.event="conversion"`; confirm no file names or IPs appear in our entries.
 5. Measure the cold-start time and a 30-page picture book (CLAUDE.md asks for one measurement on Cloud Run).
 6. Set Cloud Monitoring alerts (service errors, failure rate) and, if wanted, a custom domain.
+
+## 9. Monitoring (already created through the Monitoring REST API)
+
+- Email notification channel "zhuyin-pdf alerts".
+- Alert "server errors (5xx)": more than 4 Cloud Run 5xx responses in 10 minutes. A 503 "busy" counts too.
+- Uptime check on the home page every 10 minutes from several regions, and an alert when 2 or more locations fail.
+  Besides monitoring, this keeps one instance warm, so the first visitor rarely hits the ~5.5 s cold start.
+  (Idle instances are not billed under request-based billing.)
+
+## 10. Umami analytics
+
+Create a website in Umami Cloud for the service's domain, copy its Website ID (a UUID), then:
+
+```sh
+gcloud run services update zhuyin-pdf --region $REGION --update-env-vars ZHUYIN_UMAMI_WEBSITE_ID=<website-id>
+```
+
+The script is loaded only when this variable is set, with `data-do-not-track="true"`. Events sent: `upload_start`
+(page-count bucket, big-file flag), `convert_success` (page bucket, seconds), `convert_fail` (error code),
+`download`, `scan_support_click`. Never file names or contents.

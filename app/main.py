@@ -49,6 +49,7 @@ MAX_PAGES_PARAM_LEN = 200
 FEEDBACK_MAX_BODY = 8192
 FEEDBACK_KINDS = {"zhuyin", "problem", "feature", "other"}
 FEEDBACK_WORD_MAX, FEEDBACK_READING_MAX = 200, 100
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
 FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -101,6 +102,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         yield
         task.cancel()
 
+    umami_tag = ""
+    if _UUID.match(cfg.umami_website_id):         # validated, so it is safe to place inside HTML
+        umami_tag = (f'  <script defer src="https://cloud.umami.is/script.js" data-website-id="{cfg.umami_website_id}" '
+                     'data-do-not-track="true"></script>')
+
     app = FastAPI(title="注音 PDF", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     @app.middleware("http")
@@ -120,7 +126,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/")
     async def index():
-        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", _static_version()).replace("__SOURCE__", cfg.source_url)
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", _static_version()).replace("__SOURCE__", cfg.source_url).replace("__UMAMI__", umami_tag)
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/convert")

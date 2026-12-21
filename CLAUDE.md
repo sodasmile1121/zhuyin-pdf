@@ -56,7 +56,7 @@ A user uploads an existing PDF (a children's book, worksheet or article) and get
 
 - **One Python service** (e.g. FastAPI) that handles both the upload API and conversion. No Go gateway, Redis or separate worker
 - **Deploy on a platform that scales to zero** (e.g. Google Cloud Run), so there is no compute cost when nobody is using it
-- **Processing is synchronous.** Measured: an image-heavy picture book takes about 0.34 s per page, 30 pages about 10 s; pure text is almost instant. Measure once on Cloud Run before launch
+- **Processing is synchronous.** Measured: an image-heavy picture book takes about 0.34 s per page, 30 pages about 10 s; pure text is almost instant. Measured on Cloud Run (asia-east1, 2 vCPU, 2 GiB, 2026-12-21): a synthetic 30-page picture book (10.8 MB in, 23 MB out) took about 17 s on the server and 18-21 s end to end including the upload, with no memory problems; a 2-page file takes about 1 s; the first request after an idle instance is shut down takes about 5.5 s (cold start). An uptime check every 10 minutes keeps an instance warm at no cost (idle instances are not billed with request-based billing)
 - **No WebSocket.** If processing ever becomes asynchronous, progress is always by polling (every 2 to 3 seconds). Reasons: a long-lived WebSocket keeps the instance awake and billed; conversions are short, so polling latency is unnoticeable; polling needs no reconnect handling
 - **File storage**: uploads and results live in object storage (e.g. Cloud Storage), **never public**, downloadable only through time-limited links; a lifecycle rule **deletes them after 24 hours**
 - **No database in the MVP**:

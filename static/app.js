@@ -3,6 +3,13 @@ const $ = (id) => document.getElementById(id);
 const MAX_MB = 20;
 const MAX_PAGES = 30;
 let chosen = null;
+let convertStarted = 0;   // performance.now() when the current conversion started (for the timing event)
+
+/* ---------- Analytics (Umami): only counts and reasons, never file names or contents ---------- */
+function track(name, data) {
+  try { if (window.umami && window.umami.track) window.umami.track(name, data); } catch (e) { /* analytics must never break the page */ }
+}
+function pageBucket(n) { return n <= 5 ? "1-5" : n <= 15 ? "6-15" : "16-30"; }
 
 const show = (id, on) => { $(id).hidden = !on; };
 function resetMessages() { show("status", false); show("error", false); show("result", false); }
@@ -66,7 +73,12 @@ function showError(err) {
   show("status", false);
   $("go").dataset.busy = "0";
   $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試。";
+  const wish = $("scan-wish");
+  wish.hidden = err.code !== "scanned_pdf";
+  wish.disabled = false;
+  wish.textContent = "希望支援掃描檔";
   show("error", true);
+  track("convert_fail", { reason: err.code || "client" });
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
     $("partial").checked = true;                          // over the limit: tick "convert only some pages" automatically and offer options
     const total = err.details.total_pages, max = err.details.max_pages || MAX_PAGES;
@@ -98,6 +110,7 @@ function showResult(body) {
   $("result-note").textContent = notes.join("；");
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
+  track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
   show("result", true);
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -139,6 +152,9 @@ async function convert() {
   if (!chosen) return;
   resetMessages();
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
+  convertStarted = performance.now();
+  const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576 });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `整個檔案超過 ${MAX_MB} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。` });
@@ -199,6 +215,12 @@ function upload(file, pagesParam, pageMap) {
 
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
 $("go").addEventListener("click", convert);
+$("download").addEventListener("click", () => track("download"));
+$("scan-wish").addEventListener("click", () => {
+  track("scan_support_click");
+  $("scan-wish").disabled = true;
+  $("scan-wish").textContent = "收到了，謝謝你！";
+});
 $("partial").addEventListener("change", () => { refresh(); if ($("partial").checked) $("pages").focus(); });
 $("pages").addEventListener("input", refresh);
 const drop = $("drop");

@@ -36,6 +36,8 @@ class Settings:
     # Shown on the legal page so rights holders can reach us; supplied by the operator, never hard-coded
     contact_email: str = field(default_factory=lambda: os.environ.get("ZHUYIN_CONTACT_EMAIL", ""))
     source_url: str = field(default_factory=lambda: os.environ.get("ZHUYIN_SOURCE_URL", "https://github.com/sodasmile1121/zhuyin-pdf"))
+    # Umami Cloud website ID (a UUID). When empty, no analytics script is loaded at all.
+    umami_website_id: str = field(default_factory=lambda: os.environ.get("ZHUYIN_UMAMI_WEBSITE_ID", "").strip())
     production: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_ENV", "") == "production")
     trust_proxy_header: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_TRUST_PROXY", "") == "1")
     ip_secret: str = field(default_factory=lambda: os.environ.get("ZHUYIN_IP_SECRET", "").strip() or os.urandom(16).hex())

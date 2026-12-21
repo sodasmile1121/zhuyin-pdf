@@ -134,3 +134,8 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .legal p, .legal li { line-height: 1.8; }
 .legal ul { padding-left: 1.3em; margin: 6px 0; }
 .legal .back { display: inline-block; margin-bottom: 16px; }
+
+/* "I'd like scan support" button inside the error box */
+.error-body { min-width: 0; }
+.link-btn { margin-top: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid currentColor; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.link-btn:disabled { opacity: .7; cursor: default; }

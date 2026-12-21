@@ -6,6 +6,7 @@
   <title>注音 PDF：把現成的 PDF 變成注音閱讀版</title>
   <meta name="description" content="上傳 PDF，每一頁整理成圖在上、注音文字在下的閱讀版。免註冊、免費。">
   <link rel="stylesheet" href="/static/style.css?v=__V__">
+__UMAMI__
 </head>
 <body>
   <main>
@@ -44,7 +45,10 @@
 
       <div id="error" class="error" hidden role="alert">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6m0 3.5v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-        <p id="error-text"></p>
+        <div class="error-body">
+          <p id="error-text"></p>
+          <button type="button" id="scan-wish" class="link-btn" hidden>希望支援掃描檔</button>
+        </div>
       </div>
 
       <div id="result" class="result" hidden>
