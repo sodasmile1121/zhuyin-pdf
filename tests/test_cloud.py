@@ -188,6 +188,17 @@ class PagesTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("deleted", r.json())
 
+    def test_secrets_from_files_may_carry_a_trailing_newline(self):
+        """`openssl rand ... | gcloud secrets create` stores a trailing newline; the token must still match."""
+        os.environ["ZHUYIN_PURGE_TOKEN"] = "abc123\n"
+        os.environ["ZHUYIN_IP_SECRET"] = "ipsecret\n"
+        try:
+            cfg = Settings()
+        finally:
+            del os.environ["ZHUYIN_PURGE_TOKEN"], os.environ["ZHUYIN_IP_SECRET"]
+        self.assertEqual(cfg.purge_token, "abc123")
+        self.assertEqual(cfg.ip_secret, "ipsecret")
+
     def test_purge_endpoint_disabled_without_token(self):
         self.assertEqual(self.client().post("/internal/purge", headers={"Authorization": "Bearer "}).status_code, 404)
 

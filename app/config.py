@@ -32,13 +32,13 @@ class Settings:
     # Where daily counters live: "memory" (one process only; local dev) or "firestore" (shared by all instances)
     limiter_backend: str = field(default_factory=lambda: os.environ.get("ZHUYIN_LIMITER_BACKEND", "memory"))
     # Bearer token for POST /internal/purge (called hourly by Cloud Scheduler); the endpoint is disabled when empty
-    purge_token: str = field(default_factory=lambda: os.environ.get("ZHUYIN_PURGE_TOKEN", ""))
+    purge_token: str = field(default_factory=lambda: os.environ.get("ZHUYIN_PURGE_TOKEN", "").strip())
     # Shown on the legal page so rights holders can reach us; supplied by the operator, never hard-coded
     contact_email: str = field(default_factory=lambda: os.environ.get("ZHUYIN_CONTACT_EMAIL", ""))
     source_url: str = field(default_factory=lambda: os.environ.get("ZHUYIN_SOURCE_URL", "https://github.com/sodasmile1121/zhuyin-pdf"))
     production: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_ENV", "") == "production")
     trust_proxy_header: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_TRUST_PROXY", "") == "1")
-    ip_secret: str = field(default_factory=lambda: os.environ.get("ZHUYIN_IP_SECRET", "") or os.urandom(16).hex())
+    ip_secret: str = field(default_factory=lambda: os.environ.get("ZHUYIN_IP_SECRET", "").strip() or os.urandom(16).hex())
     # Subprocess start method: fork on Linux (fast); spawn elsewhere
     mp_start: str = field(default_factory=lambda: os.environ.get(
         "ZHUYIN_MP_START", "fork" if sys.platform.startswith("linux") else "spawn"))
@@ -48,7 +48,7 @@ class Settings:
         if not self.production:
             return
         problems = []
-        if not os.environ.get("ZHUYIN_IP_SECRET"):
+        if not os.environ.get("ZHUYIN_IP_SECRET", "").strip():
             problems.append("ZHUYIN_IP_SECRET is not set (every instance would hash IPs differently)")
         if self.storage_backend != "gcs" or not self.gcs_bucket:
             problems.append("ZHUYIN_STORAGE_BACKEND=gcs and ZHUYIN_GCS_BUCKET are required (local disk is ephemeral)")
