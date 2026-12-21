@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>注音 PDF：把現成的 PDF 變成注音閱讀版</title>
+  <meta name="description" content="上傳 PDF，每一頁整理成圖在上、注音文字在下的閱讀版。免註冊、免費。">
+  <link rel="stylesheet" href="/static/style.css?v=__V__">
+</head>
+<body>
+  <main>
+    <header class="head">
+      <span class="mark" aria-hidden="true">ㄅ</span>
+      <h1>注音 PDF</h1>
+      <p class="lead">上傳 PDF，把每一頁整理成<span class="hl">圖在上、注音文字在下</span>的閱讀版。</p>
+    </header>
+
+    <section class="card" aria-label="轉換">
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+        <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><path d="M14 4h15l9 9v29a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#fff" stroke="currentColor" stroke-width="2"/><path d="M29 4v9h9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 34V22m0 0-5 5m5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="drop-main" id="file-label">按這裡選擇 PDF，或把檔案拖到這裡</span>
+        <span class="drop-sub" id="file-hint">檔案大小上限 20 MB</span>
+      </label>
+
+      <label class="check">
+        <input type="checkbox" id="partial">
+        <span class="check-box" aria-hidden="true"></span>
+        <span>只轉換部分頁面<small>不勾的話，會轉換整份檔案（一次最多 30 頁）</small></span>
+      </label>
+      <div id="pages-box" class="pages-box" hidden>
+        <label for="pages" class="field-label">打算轉換第幾頁？（原 PDF 的頁碼）</label>
+        <input type="text" id="pages" placeholder="例如：1-5, 8, 10-12" autocomplete="off" aria-describedby="pages-msg">
+        <p class="field-msg" id="pages-msg" aria-live="polite">可以用逗號分開多段，用連字號表示範圍。</p>
+        <div id="chips" class="chips"></div>
+      </div>
+
+      <button id="go" class="btn" disabled>轉換成注音版</button>
+
+      <div id="status" class="status" hidden aria-live="polite">
+        <div class="status-line"><span class="spinner" aria-hidden="true"></span><span id="status-text"></span></div>
+        <progress id="bar" max="100" value="0"></progress>
+      </div>
+
+      <div id="error" class="error" hidden role="alert">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6m0 3.5v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <p id="error-text"></p>
+      </div>
+
+      <div id="result" class="result" hidden>
+        <img id="thumb" class="thumb" alt="轉換結果第一頁的縮圖" hidden>
+        <div class="result-body">
+          <p class="result-title">轉換完成</p>
+          <p id="result-text" class="result-text"></p>
+          <p id="result-note" class="result-note" hidden></p>
+          <a id="download" class="btn" href="#" download>下載注音版 PDF</a>
+          <p class="result-warn">破音字可能有少數錯誤，請家長或老師確認。</p>
+          <p class="result-small">下載連結 24 小時內有效，之後檔案會自動刪除。</p>
+        </div>
+      </div>
+    </section>
+
+    <p class="foot">檔案只用來轉換，24 小時後自動刪除。目前不支援掃描檔、沒有框線的表格。</p>
+  </main>
+
+  <button id="fb-open" class="fb-fab" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fb-panel">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>意見回饋</span>
+  </button>
+
+  <section id="fb-panel" class="fb-panel" role="dialog" aria-modal="false" aria-labelledby="fb-title" hidden>
+    <form id="fb-form" autocomplete="off" novalidate>
+      <div class="fb-head">
+        <h2 id="fb-title">意見回饋</h2>
+        <button type="button" id="fb-close" class="fb-x" aria-label="關閉">×</button>
+      </div>
+      <fieldset class="fb-kinds">
+        <legend class="fb-sr">類型</legend>
+        <label><input type="radio" name="fb-kind" value="zhuyin"><span>注音有錯</span></label>
+        <label><input type="radio" name="fb-kind" value="problem" checked><span>問題</span></label>
+        <label><input type="radio" name="fb-kind" value="feature"><span>建議</span></label>
+        <label><input type="radio" name="fb-kind" value="other"><span>其他</span></label>
+      </fieldset>
+
+      <div id="fb-zhuyin" hidden>
+        <input type="text" id="fb-word" maxlength="200" placeholder="哪個字或詞（可貼一小段句子）" aria-label="哪個字或詞">
+        <input type="text" id="fb-reading" maxlength="100" placeholder="正確讀音（注音、拼音、第幾聲都可以）" aria-label="正確讀音">
+      </div>
+
+      <textarea id="fb-message" rows="4" maxlength="2000" placeholder="想說的話" aria-label="內容"></textarea>
+      <input type="text" id="fb-contact" maxlength="200" placeholder="聯絡方式（選填）" aria-label="聯絡方式（選填）">
+      <input type="text" id="fb-website" class="fb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="fb-check" title="會附上：網頁錯誤碼、這次轉換的請求編號、瀏覽器版本。不會附上你的檔案或檔名。"><input type="checkbox" id="fb-ctx" checked><span>附上網頁錯誤碼與瀏覽器資訊</span></label>
+      <p id="fb-error" class="fb-error" role="alert" hidden></p>
+      <button type="submit" id="fb-send" class="fb-primary">送出</button>
+    </form>
+    <div id="fb-done" class="fb-done" hidden>
+      <p class="fb-done-title">謝謝你！</p>
+      <p>我們收到了。</p>
+    </div>
+  </section>
+  <script src="/static/app.js?v=__V__"></script>
+</body>
+</html>

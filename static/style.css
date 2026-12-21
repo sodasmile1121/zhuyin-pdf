@@ -1,0 +1,127 @@
+:root {
+  --paper: #fbf7ee; --ink: #2a2723; --muted: #6b655b; --line: #e6dfcd;
+  --green: #1f7a6a; --green-dark: #165c50; --green-soft: #e4f1ed; --amber: #f2b441; --amber-soft: #fdf0cf;
+  --red: #b3261e; --red-soft: #fdecea;
+  --shadow: 0 1px 2px rgba(60, 50, 30, .06), 0 12px 32px rgba(60, 50, 30, .08);
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { overflow-x: hidden; }
+body { margin: 0; min-height: 100vh; color: var(--ink); line-height: 1.75; font-size: 17px;
+  background: radial-gradient(circle at 12% -10%, #fff3d6 0, transparent 38%), radial-gradient(circle at 100% 0, #e4f1ed 0, transparent 34%), var(--paper);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", system-ui, sans-serif; }
+main { width: 100%; max-width: 640px; margin: 0 auto; padding: 44px 18px 40px; }
+h1, p { margin: 0; }
+
+/* 標題 */
+.head { text-align: center; margin-bottom: 26px; }
+.mark { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--green); color: #fff; font-size: 1.7rem; box-shadow: 0 5px 0 var(--green-dark); transform: rotate(-4deg); }
+h1 { font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif; font-size: 2.3rem; letter-spacing: .08em; margin-top: 16px; line-height: 1.3; }
+.lead { margin-top: 10px; color: #4a453d; }
+.hl { background: linear-gradient(transparent 62%, var(--amber) 62%, var(--amber) 92%, transparent 92%); padding: 0 3px; }
+
+/* 卡片 */
+.card { background: #fff; border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); padding: 24px; display: grid; gap: 18px; }
+
+/* 上傳區 */
+.drop { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 30px 16px; border: 2px dashed #c9bfa6; border-radius: 16px; background: var(--paper); color: var(--green); cursor: pointer; transition: .15s; }
+.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--green); background: var(--green-soft); outline: none; }
+.drop.has-file { border-style: solid; border-color: var(--green); background: var(--green-soft); }
+.drop-main { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.drop-sub { color: var(--muted); font-size: .88rem; }
+
+/* 勾選與頁碼 */
+.check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; user-select: none; }
+.check input { position: absolute; opacity: 0; width: 0; height: 0; }
+.check-box { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid #b9b09a; background: #fff; margin-top: 2px; display: grid; place-items: center; transition: .15s; }
+.check input:checked + .check-box { background: var(--green); border-color: var(--green); }
+.check input:checked + .check-box::after { content: ""; width: 12px; height: 7px; border-left: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-45deg) translate(1px, -1px); }
+.check input:focus-visible + .check-box { outline: 3px solid var(--amber); outline-offset: 2px; }
+.check small { display: block; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+.pages-box { padding: 16px; border-radius: 14px; background: var(--amber-soft); border: 1px solid #f0d89a; }
+.pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #thumb[hidden], #result-note[hidden] { display: none; }
+.field-label { display: block; font-weight: 600; margin-bottom: 8px; }
+input[type=text] { width: 100%; font: inherit; font-size: 1.05rem; padding: 12px 14px; border: 2px solid #d7c79a; border-radius: 10px; background: #fff; color: var(--ink); }
+input[type=text]:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(31, 122, 106, .18); }
+input[type=text].bad { border-color: var(--red); }
+.field-msg { margin-top: 8px; font-size: .9rem; color: var(--muted); }
+.field-msg.bad { color: var(--red); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chips button { font: inherit; font-size: .92rem; padding: 6px 14px; border-radius: 999px; border: 1px solid #d7c79a; background: #fff; color: var(--ink); cursor: pointer; }
+.chips button:hover { background: var(--green-soft); border-color: var(--green); }
+
+/* 按鈕 */
+.btn { font: inherit; font-weight: 700; display: block; width: 100%; text-align: center; border: 0; border-radius: 14px; padding: 14px 24px; background: var(--green); color: #fff; cursor: pointer; text-decoration: none; transition: .15s; box-shadow: 0 4px 0 var(--green-dark); }
+.btn:hover:not(:disabled) { transform: translateY(1px); box-shadow: 0 3px 0 var(--green-dark); }
+.btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--green-dark); }
+.btn:disabled { background: #c9d3d0; box-shadow: 0 4px 0 #b3bfbb; cursor: not-allowed; }
+
+/* 狀態、錯誤、結果 */
+.status { padding: 14px 16px; border-radius: 12px; background: var(--paper); border: 1px solid var(--line); }
+.status-line { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; font-weight: 600; }
+.spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--green-soft); border-top-color: var(--green); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+progress { width: 100%; height: 10px; border: 0; border-radius: 99px; overflow: hidden; background: #efe9da; appearance: none; }
+progress::-webkit-progress-bar { background: #efe9da; }
+progress::-webkit-progress-value { background: var(--green); transition: width .2s; }
+progress::-moz-progress-bar { background: var(--green); }
+progress.indeterminate::-webkit-progress-value { width: 40% !important; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+.error { display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--red-soft); color: var(--red); border: 1px solid #f3c5c0; }
+.error svg { flex: none; margin-top: 3px; }
+.error p { overflow-wrap: anywhere; }
+.result { display: flex; gap: 22px; align-items: center; padding: 20px; border-radius: 16px; background: linear-gradient(180deg, #f1f8f5, #fff); border: 1px solid #cfe5de; }
+.thumb { flex: none; width: 150px; max-width: 38%; height: auto; border-radius: 6px; border: 1px solid var(--line); box-shadow: 0 8px 22px rgba(60, 50, 30, .18); background: #fff; }
+.result-body { flex: 1; }
+.result-title { font-family: "Noto Serif TC", "Songti TC", serif; font-size: 1.4rem; font-weight: 700; }
+.result-text { color: var(--muted); font-size: .95rem; margin: 2px 0 6px; }
+.result-note { display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .88rem; color: #7a5b0a; background: var(--amber-soft); padding: 4px 10px; border-radius: 8px; }
+.result .btn { margin-top: 8px; }
+.result-warn { margin-top: 12px; font-weight: 600; color: #7a5b0a; font-size: .95rem; }
+.result-small { margin-top: 2px; font-size: .85rem; color: var(--muted); }
+.foot { text-align: center; margin-top: 22px; color: var(--muted); font-size: .88rem; }
+
+
+/* 意見回饋：從右下角直接展開的小面板（展開時蓋住按鈕，按 × 才會再看到按鈕） */
+.fb-fab { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: .95rem; font-weight: 600; padding: 11px 18px; border-radius: 999px; border: 1px solid #cfe5de; background: #fff; color: var(--green-dark); cursor: pointer; box-shadow: 0 6px 20px rgba(60, 50, 30, .18); transition: .15s; }
+.fb-fab:hover { transform: translateY(-2px); background: var(--green-soft); }
+.fb-fab[aria-expanded="true"] { display: none; }
+.fb-fab:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+.fb-panel { position: fixed; right: 20px; bottom: 20px; z-index: 21; width: 330px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow: auto; border-radius: 18px; padding: 16px 16px 18px; background: #fff; color: var(--ink); border: 1px solid var(--line); box-shadow: 0 18px 50px rgba(40, 30, 10, .28); animation: fb-pop .18s ease-out; transform-origin: bottom right; }
+.fb-panel[hidden] { display: none; }
+@keyframes fb-pop { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+.fb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.fb-head h2 { margin: 0; font-family: "Noto Serif TC", "Songti TC", serif; font-size: 1.15rem; }
+.fb-x { font: inherit; font-size: 1.5rem; line-height: 1; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 8px; border-radius: 8px; }
+.fb-x:hover { background: var(--paper); }
+.fb-kinds { border: 0; padding: 0; margin: 0 0 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+.fb-kinds label { cursor: pointer; }
+.fb-kinds input { position: absolute; opacity: 0; width: 0; height: 0; }
+.fb-kinds span { display: inline-block; padding: 5px 13px; border-radius: 999px; border: 1px solid #d7c79a; background: #fff; font-size: .88rem; transition: .15s; }
+.fb-kinds input:checked + span { background: var(--green); border-color: var(--green); color: #fff; }
+.fb-kinds input:focus-visible + span { outline: 3px solid var(--amber); outline-offset: 2px; }
+.fb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.fb-panel textarea, .fb-panel input[type=text] { display: block; width: 100%; font: inherit; font-size: .95rem; padding: 9px 11px; border: 1.5px solid #ddd2b3; border-radius: 10px; background: #fff; color: var(--ink); resize: none; margin-bottom: 10px; }
+.fb-panel textarea::placeholder, .fb-panel input::placeholder { color: #a39b88; }
+.fb-panel textarea:focus, .fb-panel input[type=text]:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(31, 122, 106, .15); }
+#fb-zhuyin[hidden] { display: none; }
+.fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; margin: 0; }   /* 蜜罐：真人看不到 */
+.fb-check { display: flex; gap: 8px; align-items: center; font-size: .85rem; color: var(--muted); margin: 2px 0 12px; cursor: pointer; }
+.fb-check input { accent-color: var(--green); }
+.fb-error { margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-size: .88rem; }
+.fb-error[hidden], .fb-done[hidden], #fb-form[hidden] { display: none; }
+.fb-primary { display: block; width: 100%; font: inherit; font-weight: 700; border-radius: 12px; padding: 10px; cursor: pointer; border: 0; background: var(--green); color: #fff; box-shadow: 0 3px 0 var(--green-dark); }
+.fb-primary:disabled { background: #c9d3d0; box-shadow: 0 3px 0 #b3bfbb; cursor: not-allowed; }
+.fb-done { text-align: center; padding: 18px 0 8px; }
+.fb-done-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 2px; }   /* 字體與下面的「我們收到了」一樣（不用襯線字） */
+@media (max-width: 520px) { .fb-panel { right: 12px; left: 12px; bottom: 12px; width: auto; } }
+
+@media (max-width: 520px) {
+  body { font-size: 16px; }
+  main { padding-top: 28px; }
+  h1 { font-size: 1.9rem; }
+  .card { padding: 16px; }
+  .result { flex-direction: column; text-align: center; }
+  .thumb { width: 180px; max-width: 70%; }
+  .result-note { margin-left: auto; margin-right: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

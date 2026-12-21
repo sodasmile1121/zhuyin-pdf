@@ -1,0 +1,292 @@
+"""FastAPI 服務的測試（TestClient）：成功流程、各種錯誤碼、次數限制、逾時、下載。"""
+import os
+import re
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import fitz
+from fastapi.testclient import TestClient
+
+import app.runner as runner
+from app.config import Settings
+from app.main import create_app
+
+PDF = {"Content-Type": "application/pdf"}
+
+
+def make_pdf(n_pages=2, text="小熊撐著一把又大又紅的雨傘，慢慢地走回家。"):
+    doc = fitz.open()
+    for _ in range(n_pages):
+        page = doc.new_page()
+        page.insert_text((72, 100), text, fontname="china-t", fontsize=14)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def make_scanned():
+    doc = fitz.open()
+    page = doc.new_page()
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 100), False)
+    pix.set_rect(pix.irect, (200, 200, 200))
+    page.insert_image(page.rect, pixmap=pix)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def make_encrypted():
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 100), "你好", fontname="china-t")
+    data = doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="user")
+    doc.close()
+    return data
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.settings = Settings(storage_dir=os.path.join(self.tmp.name, "results"), mp_start="fork",
+                                 daily_limit_per_ip=0, daily_limit_global=0)
+        self.client = TestClient(create_app(self.settings))
+
+    def post(self, data, pages=None, client=None):
+        url = "/api/convert" + (f"?pages={pages}" if pages else "")
+        return (client or self.client).post(url, content=data, headers=PDF)
+
+    def error_code(self, r):
+        return r.json()["error"]["code"]
+
+
+class TestSuccess(ApiTest):
+    def test_convert_and_download(self):
+        r = self.post(make_pdf(3))
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["total_pages"], 3)
+        self.assertEqual(body["source_pages"], [1, 2, 3])
+        self.assertGreaterEqual(body["output_pages"], 3)
+        self.assertIn("notes", body)
+        d = self.client.get(body["download_url"])
+        self.assertEqual(d.status_code, 200)
+        self.assertEqual(d.headers["content-type"], "application/pdf")
+        self.assertTrue(d.content.startswith(b"%PDF"))
+        self.assertIn("attachment", d.headers["content-disposition"])
+        with fitz.open(stream=d.content, filetype="pdf") as doc:
+            text = re.sub(r"[ㄅ-ㄩˊˇˋ˙\s]", "", "".join(p.get_text() for p in doc))
+        self.assertIn("小熊撐著一把又大又紅的雨傘", text)
+
+    def test_thumbnail_is_served_and_expires_like_the_pdf(self):
+        body = self.post(make_pdf(1)).json()
+        t = self.client.get(body["thumbnail_url"])
+        self.assertEqual((t.status_code, t.headers["content-type"]), (200, "image/jpeg"))
+        self.assertTrue(t.content.startswith(b"\xff\xd8"))
+        self.assertEqual(t.headers["cache-control"], "no-store")
+        rid = body["id"]
+        old = time.time() - 25 * 3600
+        for ext in ("jpg", "pdf"):
+            os.utime(os.path.join(self.settings.storage_dir, f"{rid}.{ext}"), (old, old))
+        self.assertEqual(self.client.get(body["thumbnail_url"]).status_code, 404)
+        self.assertEqual(os.listdir(self.settings.storage_dir).count(f"{rid}.jpg"), 0)
+
+    def test_purge_removes_expired_files(self):
+        rid = self.post(make_pdf(1)).json()["id"]
+        old = time.time() - 25 * 3600
+        for ext in ("jpg", "pdf"):
+            os.utime(os.path.join(self.settings.storage_dir, f"{rid}.{ext}"), (old, old))
+        from app.storage import LocalStorage
+        self.assertEqual(LocalStorage(self.settings.storage_dir, 24).purge(), 2)
+
+    def test_thumbnail_not_found(self):
+        for rid in ("x" * 32, "../../etc/passwd"):
+            self.assertEqual(self.client.get(f"/api/thumbnail/{rid}").status_code, 404)
+
+    def test_every_response_carries_a_request_id_that_is_logged(self):
+        ok = self.post(make_pdf(1)).json()
+        bad = self.post(b"not a pdf").json()["error"]
+        self.assertRegex(ok["request_id"], r"^[0-9a-f]{8}$")
+        self.assertRegex(bad["request_id"], r"^[0-9a-f]{8}$")
+        self.assertNotEqual(ok["request_id"], bad["request_id"])
+
+    def test_page_selection(self):
+        r = self.post(make_pdf(5), pages="4, 1-2")
+        self.assertEqual(r.json()["source_pages"], [1, 2, 4])
+
+    def test_pages_and_static(self):
+        self.assertEqual(self.client.get("/healthz").json(), {"status": "ok"})
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertNotIn("__V__", home.text)                       # 版本號已換成實際數字
+        self.assertEqual(home.headers["cache-control"], "no-cache")
+        for path in ("/static/style.css", "/static/app.js"):
+            self.assertEqual(self.client.get(path).headers["cache-control"], "no-cache")   # 不讓瀏覽器拿舊檔
+        self.assertIn("nosniff", self.client.get("/").headers["x-content-type-options"])
+
+    def test_upload_is_not_kept(self):
+        self.post(make_pdf(1))
+        results = sorted(os.listdir(self.settings.storage_dir))
+        self.assertEqual([r.rsplit(".", 1)[1] for r in results], ["jpg", "pdf"])     # 只有結果與縮圖，沒有原檔
+
+
+class TestErrors(ApiTest):
+    def test_not_pdf(self):
+        r = self.post("這是一份純文字檔".encode())
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "not_pdf"))
+        r = self.post(b"")
+        self.assertEqual(self.error_code(r), "not_pdf")
+
+    def test_corrupt_pdf(self):
+        r = self.post(b"%PDF-1.7\n" + b"garbage" * 100)
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "corrupt_pdf"))
+
+    def test_too_large(self):
+        small = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", max_file_mb=1)
+        client = TestClient(create_app(small))
+        r = client.post("/api/convert", content=b"%PDF-" + b"x" * (1024 * 1024 + 10), headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (413, "file_too_large"))
+
+    def test_encrypted(self):
+        r = self.post(make_encrypted())
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "encrypted"))
+
+    def test_scanned(self):
+        r = self.post(make_scanned())
+        self.assertEqual((r.status_code, self.error_code(r)), (422, "scanned_pdf"))
+        self.assertIn("掃描檔", r.json()["error"]["message"])
+
+    def test_page_selection_errors(self):
+        for spec in ("9", "5-3", "abc"):
+            r = self.post(make_pdf(3), pages=spec)
+            self.assertEqual((r.status_code, self.error_code(r)), (422, "page_selection_invalid"), spec)
+
+    def test_too_many_pages_carries_total(self):
+        r = self.post(make_pdf(35))
+        self.assertEqual((r.status_code, self.error_code(r)), (422, "too_many_pages"))
+        self.assertEqual(r.json()["error"]["details"], {"total_pages": 35, "max_pages": 30})
+        self.assertEqual(self.post(make_pdf(35), pages="1-30").status_code, 200)
+
+    def test_download_not_found(self):
+        for rid in ("x" * 32, "../../etc/passwd", "short"):
+            self.assertEqual(self.client.get(f"/api/download/{rid}").status_code, 404)
+
+    def test_expired_result_is_gone(self):
+        rid = self.post(make_pdf(1)).json()["id"]
+        path = os.path.join(self.settings.storage_dir, f"{rid}.pdf")
+        old = time.time() - 25 * 3600
+        os.utime(path, (old, old))
+        self.assertEqual(self.client.get(f"/api/download/{rid}").status_code, 404)
+        self.assertFalse(os.path.exists(path))
+
+    def test_timeout_kills_the_child(self):
+        slow = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", convert_timeout_sec=1.0)
+        client = TestClient(create_app(slow))
+        with mock.patch.object(runner, "convert_pdf", lambda *a, **k: time.sleep(30)):
+            t = time.time()
+            r = self.post(make_pdf(1), client=client)
+        self.assertEqual((r.status_code, self.error_code(r)), (504, "timeout"))
+        self.assertLess(time.time() - t, 10)
+
+    def test_crashing_child_does_not_take_the_service_down(self):
+        def crash(*a, **k):
+            os._exit(139)
+        with mock.patch.object(runner, "convert_pdf", crash):
+            r = self.post(make_pdf(1))
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
+
+
+class TestRateLimit(ApiTest):
+    def test_per_ip_limit_counts_only_valid_conversions(self):
+        s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_per_ip=2)
+        client = TestClient(create_app(s))
+        self.assertEqual(self.post(b"not a pdf", client=client).status_code, 400)       # 驗證失敗不扣額度
+        self.assertEqual(self.post(make_pdf(1), pages="9", client=client).status_code, 422)   # 選頁錯誤不扣額度
+        self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)
+        self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)
+        r = self.post(make_pdf(1), client=client)
+        self.assertEqual((r.status_code, self.error_code(r)), (429, "rate_limited"))
+        self.assertIn("resets_at", r.json()["error"]["details"])
+
+    def test_global_limit(self):
+        s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_global=1)
+        client = TestClient(create_app(s))
+        self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)
+        r = self.post(make_pdf(1), client=client)
+        self.assertEqual(r.json()["error"]["details"]["scope"], "global")
+
+
+class TestFeedback(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = os.path.join(self.tmp.name, "fb", "feedback.jsonl")
+        self.settings = Settings(storage_dir=os.path.join(self.tmp.name, "r"), feedback_file=self.file, mp_start="fork",
+                                 feedback_daily_limit_per_ip=3)
+        self.client = TestClient(create_app(self.settings))
+
+    def send(self, **kw):
+        body = {"kind": "problem", "message": "第三頁的注音有一個字錯了", **kw}
+        return self.client.post("/api/feedback", json=body)
+
+    def records(self):
+        if not os.path.exists(self.file):
+            return []
+        import json
+        return [json.loads(l) for l in open(self.file, encoding="utf-8")]
+
+    def test_saved_without_ip_or_file_info(self):
+        r = self.send(contact="a@example.com", error_code="file_too_large", ua="TestBrowser/1.0")
+        self.assertEqual((r.status_code, r.json()), (200, {"ok": True}))
+        (rec,) = self.records()
+        self.assertEqual((rec["kind"], rec["contact"], rec["error_code"], rec["ua"]), ("problem", "a@example.com", "file_too_large", "TestBrowser/1.0"))
+        self.assertEqual(set(rec), {"time", "kind", "message", "contact", "word", "reading", "error_code", "ua", "request_id"})   # 沒有 IP、檔名、檔案內容
+
+    def test_validation(self):
+        self.assertEqual(self.send(message="好").status_code, 400)
+        self.assertEqual(self.send(message="字" * 2001).status_code, 400)
+        self.assertEqual(self.client.post("/api/feedback", content=b"not json").status_code, 400)
+        self.assertEqual(self.client.post("/api/feedback", content=b"x" * 9000).status_code, 413)
+        self.assertEqual(self.records(), [])
+
+    def test_zhuyin_report_needs_a_word_but_not_a_message(self):
+        r = self.client.post("/api/feedback", json={"kind": "zhuyin", "message": "", "word": "夕陽", "reading": "ㄒㄧˋ"})
+        self.assertEqual(r.status_code, 200)
+        (rec,) = self.records()
+        self.assertEqual((rec["kind"], rec["word"], rec["reading"], rec["message"]), ("zhuyin", "夕陽", "ㄒㄧˋ", ""))
+        r = self.client.post("/api/feedback", json={"kind": "zhuyin", "message": "很長的說明但沒有指出字詞", "word": ""})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(len(self.records()), 1)
+
+    def test_word_and_reading_are_ignored_for_other_kinds(self):
+        self.send(word="夕陽", reading="ㄒㄧˋ")
+        (rec,) = self.records()
+        self.assertEqual((rec["word"], rec["reading"]), ("", ""))
+
+    def test_request_id_is_kept_only_if_well_formed(self):
+        self.send(request_id="ab12cd34")
+        self.send(request_id="<script>alert(1)</script>")
+        self.assertEqual([r["request_id"] for r in self.records()], ["ab12cd34", ""])
+
+    def test_unknown_kind_and_control_characters(self):
+        self.send(kind="hack", message="hello\x00 world\x07 這是一則回饋")
+        (rec,) = self.records()
+        self.assertEqual(rec["kind"], "other")
+        self.assertNotIn("\x00", rec["message"])
+        self.assertNotIn("\x07", rec["message"])
+
+    def test_honeypot_is_silently_dropped(self):
+        self.assertEqual(self.send(website="http://spam.example").status_code, 200)
+        self.assertEqual(self.records(), [])
+
+    def test_rate_limit(self):
+        for _ in range(3):
+            self.assertEqual(self.send().status_code, 200)
+        r = self.send()
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "rate_limited"))
+
+
+if __name__ == "__main__":
+    unittest.main()

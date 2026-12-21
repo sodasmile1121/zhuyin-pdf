@@ -1,0 +1,270 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MAX_MB = 20;
+const MAX_PAGES = 30;
+let chosen = null;
+
+const show = (id, on) => { $(id).hidden = !on; };
+function resetMessages() { show("status", false); show("error", false); show("result", false); }
+
+/* ---------- 頁碼輸入：即時檢查格式（伺服器才是最後的依據） ---------- */
+function normalizeSpec(s) {
+  return s.normalize("NFKC").replace(/[、，;；]/g, ",").replace(/[–—－‐‑‒―~～ー]/g, "-").replace(/\s+/g, "");
+}
+function checkPagesFormat(raw) {
+  const spec = normalizeSpec(raw);
+  if (!spec) return { ok: false, empty: true, msg: "請輸入要轉換的頁碼，例如 1-5, 8, 10-12。" };
+  const seen = new Set();
+  for (const token of spec.split(",")) {
+    if (!/^\d+(-\d+)?$/.test(token)) return { ok: false, msg: `頁碼格式看不懂：「${token || "（空白）"}」。只能有數字、逗號和連字號。` };
+    const [a, b] = token.includes("-") ? token.split("-").map(Number) : [Number(token), Number(token)];
+    if (a > b) return { ok: false, msg: `頁碼範圍顛倒：「${token}」。請寫成「${b}-${a}」。` };
+    if (a < 1) return { ok: false, msg: "頁碼要從 1 開始。" };
+    for (let p = a; p <= b && seen.size <= MAX_PAGES; p++) seen.add(p);
+    if (seen.size > MAX_PAGES) return { ok: false, msg: `你選了超過 ${MAX_PAGES} 頁，一次最多轉換 ${MAX_PAGES} 頁。` };
+  }
+  return { ok: true, count: seen.size, list: [...seen].sort((a, b) => a - b) };
+}
+
+function refresh() {
+  const partial = $("partial").checked;
+  show("pages-box", partial);
+  const input = $("pages"), msg = $("pages-msg");
+  let pagesOk = true;
+  if (partial) {
+    const r = checkPagesFormat(input.value);
+    pagesOk = r.ok;
+    const showErr = !r.ok && !r.empty;
+    input.classList.toggle("bad", showErr);
+    msg.classList.toggle("bad", showErr);
+    msg.textContent = r.ok ? `會轉換 ${r.count} 頁。` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍。" : r.msg);
+  }
+  $("go").disabled = !(chosen && pagesOk) || $("go").dataset.busy === "1";
+}
+
+function setFile(f) {
+  resetMessages();
+  chosen = f || null;
+  $("drop").classList.toggle("has-file", !!f);
+  if (!f) {
+    $("file-label").textContent = "按這裡選擇 PDF，或把檔案拖到這裡";
+    $("file-hint").textContent = `檔案大小上限 ${MAX_MB} MB`;
+  } else {
+    $("file-label").textContent = f.name;
+    $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`;
+    if (f.size > MAX_MB * 1048576) {      // 大檔案：改成只上傳使用者選的頁面
+      $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB。請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`;
+      $("partial").checked = true;
+    }
+  }
+  refresh();
+}
+
+function showError(err) {
+  lastErrorCode = err.code || "";
+  if (err.request_id) lastRequestId = err.request_id;
+  show("status", false);
+  $("go").dataset.busy = "0";
+  $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試。";
+  show("error", true);
+  if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
+    $("partial").checked = true;                          // 超過上限：自動勾選「只轉換部分頁面」並給選項
+    const total = err.details.total_pages, max = err.details.max_pages || MAX_PAGES;
+    const chips = $("chips");
+    chips.textContent = "";
+    for (let a = 1; a <= total; a += max) {
+      const b = Math.min(a + max - 1, total);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = `第 ${a}–${b} 頁`;
+      btn.addEventListener("click", () => { $("pages").value = `${a}-${b}`; refresh(); });
+      chips.appendChild(btn);
+    }
+    $("pages").focus();
+  }
+  refresh();
+}
+
+function showResult(body) {
+  show("status", false);
+  const thumb = $("thumb");
+  if (body.thumbnail_url) { thumb.src = body.thumbnail_url; thumb.hidden = false; } else { thumb.hidden = true; }
+  const n = body.source_pages.length;
+  $("result-text").textContent = `轉換了原檔的 ${n} 頁，輸出共 ${body.output_pages} 頁。`;
+  const notes = [];
+  if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
+  if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
+  if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
+  $("result-note").textContent = notes.join("；");
+  $("result-note").hidden = notes.length === 0;
+  $("download").href = body.download_url;
+  show("result", true);
+  $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/* ---------- 大檔案：在瀏覽器先切出選的頁面，再上傳 ---------- */
+function loadPdfLib() {
+  if (window.PDFLib) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/static/vendor/pdf-lib.min.js";
+    s.onload = resolve;
+    s.onerror = () => reject({ message: "載入切頁工具失敗，請重新整理頁面再試一次。" });
+    document.head.appendChild(s);
+  });
+}
+
+async function slicePages(file, spec) {
+  await loadPdfLib();
+  const { PDFDocument } = window.PDFLib;
+  let src;
+  try {
+    src = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()));
+  } catch (e) {
+    if (/encrypt/i.test(String(e && e.message))) throw { message: "這份 PDF 有密碼保護，請先解除密碼再上傳。" };
+    throw { message: "這個檔案在瀏覽器裡打不開，沒辦法先切出頁面。可能不是 PDF 或已經損壞。" };
+  }
+  const total = src.getPageCount();
+  const r = checkPagesFormat(spec);
+  if (!r.ok) throw { message: r.msg };
+  const bad = r.list.find((p) => p > total);
+  if (bad) throw { message: `頁碼超出範圍：這份 PDF 只有 ${total} 頁，但你選了第 ${bad} 頁。` };
+  const out = await PDFDocument.create();
+  (await out.copyPages(src, r.list.map((p) => p - 1))).forEach((p) => out.addPage(p));
+  const bytes = await out.save();
+  return { blob: new Blob([bytes], { type: "application/pdf" }), pages: r.list };
+}
+
+async function convert() {
+  if (!chosen) return;
+  resetMessages();
+  let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
+  if (chosen.size > MAX_MB * 1048576) {
+    if (!$("partial").checked) {
+      showError({ message: `整個檔案超過 ${MAX_MB} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。` });
+      return;
+    }
+    $("go").dataset.busy = "1";
+    $("go").disabled = true;
+    $("status-text").textContent = "正在你的電腦上切出選的頁面⋯";
+    $("bar").classList.add("indeterminate");
+    show("status", true);
+    try {
+      const r = await slicePages(chosen, pagesParam);
+      body = r.blob; pageMap = r.pages; pagesParam = "";
+    } catch (err) {
+      $("go").dataset.busy = "0";
+      showError(err);
+      return;
+    }
+    if (body.size > MAX_MB * 1048576) {
+      $("go").dataset.busy = "0";
+      showError({ message: `你選的頁面本身就超過 ${MAX_MB} MB（${(body.size / 1048576).toFixed(1)} MB），請少選幾頁，或先壓縮 PDF。` });
+      return;
+    }
+  }
+  upload(body, pagesParam, pageMap);
+}
+
+function upload(file, pagesParam, pageMap) {
+  $("go").dataset.busy = "1";
+  $("go").disabled = true;
+  const bar = $("bar"), text = $("status-text");
+  bar.classList.remove("indeterminate"); bar.value = 0;
+  text.textContent = "上傳中⋯";
+  show("status", true);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/convert" + (pagesParam ? "?pages=" + encodeURIComponent(pagesParam) : ""));
+  xhr.setRequestHeader("Content-Type", "application/pdf");
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = Math.round(e.loaded / e.total * 100); text.textContent = `上傳中 ${bar.value}%`; } };
+  xhr.upload.onload = () => { bar.classList.add("indeterminate"); text.textContent = "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"; };
+  xhr.onerror = () => showError({ message: "網路連線中斷了，請檢查網路後再試一次。" });
+  xhr.onload = () => {
+    $("go").dataset.busy = "0";
+    let resp = null;
+    try { resp = JSON.parse(xhr.responseText); } catch (e) { /* 不是 JSON */ }
+    if (resp && (resp.request_id || (resp.error && resp.error.request_id))) lastRequestId = resp.request_id || resp.error.request_id;
+    if (xhr.status === 200 && resp) {
+      if (pageMap) {   // 伺服器看到的是切出來的小檔案（頁碼 1..k），換回原檔的頁碼
+        const orig = (p) => pageMap[p - 1];
+        resp.source_pages = resp.source_pages.map(orig);
+        resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
+      }
+      showResult(resp); refresh();
+    } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試。" });
+  };
+  xhr.send(file);
+}
+
+$("file").addEventListener("change", (e) => setFile(e.target.files[0]));
+$("go").addEventListener("click", convert);
+$("partial").addEventListener("change", () => { refresh(); if ($("partial").checked) $("pages").focus(); });
+$("pages").addEventListener("input", refresh);
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault(); drop.classList.remove("over");
+  if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+});
+// 點擊上傳框：<label> 本來就會打開檔案選擇視窗，不要再自己呼叫 click()（那個合成的 click 會冒泡回 label，
+// 被 preventDefault 取消，檔案選擇視窗就永遠打不開）
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });   // 鍵盤操作：click 事件不會被取消
+
+/* ---------- 意見回饋：右下角面板 ---------- */
+let lastErrorCode = "";   // 最近一次轉換失敗的錯誤代碼（使用者勾選才會附上）
+let lastRequestId = "";   // 最近一次轉換的請求編號（成功或失敗都有），讓我們能在日誌裡找到那次轉換
+const fb = { panel: $("fb-panel"), form: $("fb-form"), msg: $("fb-message"), err: $("fb-error"), send: $("fb-send"), btn: $("fb-open") };
+const fbKind = () => document.querySelector('input[name="fb-kind"]:checked').value;
+
+function fbSyncKind() {
+  const z = fbKind() === "zhuyin";
+  $("fb-zhuyin").hidden = !z;
+  fb.msg.rows = z ? 2 : 4;
+  fb.msg.placeholder = z ? "補充說明（選填）" : "想說的話";
+}
+function fbOpen() {
+  $("fb-done").hidden = true; fb.form.hidden = false; fb.err.hidden = true;
+  fb.panel.hidden = false; fb.btn.setAttribute("aria-expanded", "true");
+  fbSyncKind();
+  (fbKind() === "zhuyin" ? $("fb-word") : fb.msg).focus();
+}
+function fbClose() { if (fb.panel.hidden) return; fb.panel.hidden = true; fb.btn.setAttribute("aria-expanded", "false"); fb.btn.focus(); }
+function fbToggle() { fb.panel.hidden ? fbOpen() : fbClose(); }
+function fbError(text) { fb.err.textContent = text; fb.err.hidden = false; }
+
+async function fbSubmit(e) {
+  e.preventDefault();
+  fb.err.hidden = true;
+  const kind = fbKind(), message = fb.msg.value.trim(), word = $("fb-word").value.trim();
+  if (kind === "zhuyin" && !word) { fbError("請告訴我們是哪個字或哪個詞的注音不對。"); $("fb-word").focus(); return; }
+  if (kind !== "zhuyin" && message.length < 5) { fbError("請至少寫 5 個字，讓我們知道發生了什麼事。"); fb.msg.focus(); return; }
+  const body = { kind, message, contact: $("fb-contact").value.trim(), website: $("fb-website").value };
+  if (kind === "zhuyin") { body.word = word; body.reading = $("fb-reading").value.trim(); }
+  if ($("fb-ctx").checked) { body.error_code = lastErrorCode; body.request_id = lastRequestId; body.ua = navigator.userAgent; }
+  fb.send.disabled = true;
+  try {
+    const r = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const resp = await r.json().catch(() => ({}));
+    if (r.ok) {
+      fb.form.hidden = true; $("fb-done").hidden = false;
+      fb.msg.value = ""; $("fb-contact").value = ""; $("fb-word").value = ""; $("fb-reading").value = "";
+      setTimeout(fbClose, 1600);                       // 送出後，感謝畫面停一下就自動收起來
+    } else {
+      fbError((resp.error && resp.error.message) || "送出失敗，請稍後再試。");
+    }
+  } catch (err) {
+    fbError("網路連線中斷了，請檢查網路後再試一次。");
+  } finally {
+    fb.send.disabled = false;
+  }
+}
+
+fb.btn.addEventListener("click", fbToggle);
+$("fb-close").addEventListener("click", fbClose);
+fb.form.addEventListener("submit", fbSubmit);
+document.querySelectorAll('input[name="fb-kind"]').forEach((r) => r.addEventListener("change", fbSyncKind));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !fb.panel.hidden) fbClose(); });
+
+refresh();

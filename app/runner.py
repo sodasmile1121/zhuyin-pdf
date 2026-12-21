@@ -1,0 +1,88 @@
+"""在獨立的子行程裡轉換 PDF：惡意或損毀的檔案造成當機、卡死，都不會拖垮服務本身。
+
+子行程流程：驗證（能開、沒加密、選頁合法）→ 回報給父行程 → 父行程決定要不要放行（例如扣每日額度）→ 轉換。
+"""
+import multiprocessing as mp
+import time
+from typing import Callable, Optional
+
+from zhuyin.document_extractor import ScannedPdfError
+from zhuyin.page_selection import PageSelectionError, parse_page_selection
+from zhuyin.pipeline import convert_pdf
+
+
+class ConvertError(Exception):
+    def __init__(self, code: str, message: str, status: int = 400, details: Optional[dict] = None):
+        super().__init__(message)
+        self.code, self.message, self.status, self.details = code, message, status, details or {}
+
+
+def _child(conn, in_path: str, out_path: str, pages: Optional[str]) -> None:
+    try:
+        import fitz
+        try:
+            doc = fitz.open(in_path)
+        except Exception:
+            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞。", {}))
+            return
+        if doc.is_encrypted or doc.needs_pass:
+            conn.send(("error", "encrypted", "這份 PDF 有密碼保護，請先解除密碼再上傳。", {}))
+            return
+        if not doc.is_pdf or len(doc) == 0:
+            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞。", {}))
+            return
+        total = len(doc)
+        doc.close()
+        selected = parse_page_selection(pages, total)
+        conn.send(("validated", {"total_pages": total, "selected": len(selected)}))
+        if conn.recv() != "go":
+            return
+        conn.send(("ok", convert_pdf(in_path, out_path, pages)))
+    except PageSelectionError as e:
+        conn.send(("error", e.code, str(e), e.details))
+    except ScannedPdfError as e:
+        conn.send(("error", "scanned_pdf", str(e), {}))
+    except BaseException:
+        conn.send(("error", "server_error", "轉換時發生了預期之外的錯誤，請稍後再試。", {}))
+    finally:
+        conn.close()
+
+
+_STATUS = {"corrupt_pdf": 400, "encrypted": 400, "page_selection_invalid": 422, "too_many_pages": 422,
+           "scanned_pdf": 422, "server_error": 500}
+
+
+def _recv(parent, proc, deadline: float):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or not parent.poll(remaining):
+        raise ConvertError("timeout", "這份檔案處理太久了，已經中止。請試著只轉換部分頁面。", 504)
+    try:
+        msg = parent.recv()
+    except EOFError:                                  # 子行程意外結束（例如被作業系統砍掉）
+        raise ConvertError("corrupt_pdf", "這個檔案無法處理，可能已經損壞。", 400)
+    if msg[0] == "error":
+        raise ConvertError(msg[1], msg[2], _STATUS.get(msg[1], 400), msg[3])
+    return msg
+
+
+def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,
+                   start_method: str, on_validated: Callable[[dict], None]) -> dict:
+    ctx = mp.get_context(start_method)
+    parent, child = ctx.Pipe()
+    proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages), daemon=True)
+    proc.start()
+    child.close()
+    start = time.monotonic()
+    try:
+        msg = _recv(parent, proc, start + validate_timeout)
+        on_validated(msg[1])                          # 例如扣每日額度；超過會丟出例外
+        parent.send("go")
+        return _recv(parent, proc, start + timeout)[1]
+    finally:
+        parent.close()
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(5)
+            if proc.is_alive():
+                proc.kill()
+        proc.join(1)
