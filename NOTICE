@@ -1,9 +1,9 @@
-第三方元件與授權（Third-party notices）
+Third-party notices
 
-本專案程式碼以 AGPL-3.0 授權（見 LICENSE）。以下元件各自保有原授權：
+The code of this project is licensed under AGPL-3.0 (see LICENSE). The following components keep their own licences:
 
-- Noto Sans TC（字型，SIL Open Font License 1.1）：zhuyin/fonts/，授權全文見 zhuyin/fonts/OFL.txt
-- pdf-lib 1.17.1（MIT License，Copyright (c) 2019 Andrew Dillon）：static/vendor/pdf-lib.min.js，
-  授權全文見 static/vendor/pdf-lib.LICENSE.md。用在瀏覽器端，把使用者選的頁面先切出來再上傳。
-- PyMuPDF（AGPL-3.0 / Artifex 商業授權）、pypinyin（MIT）、reportlab（BSD）、
-  opencc-python-reimplemented（Apache-2.0）、FastAPI / Uvicorn（MIT / BSD）：以套件方式使用，見 requirements.txt。
+- Noto Sans TC (font, SIL Open Font License 1.1): zhuyin/fonts/; full licence text in zhuyin/fonts/OFL.txt
+- pdf-lib 1.17.1 (MIT License, Copyright (c) 2019 Andrew Dillon): static/vendor/pdf-lib.min.js;
+  full licence text in static/vendor/pdf-lib.LICENSE.md. Used in the browser to slice out the pages the user selected before uploading.
+- PyMuPDF (AGPL-3.0 / Artifex commercial licence), pypinyin (MIT), reportlab (BSD),
+  opencc-python-reimplemented (Apache-2.0), FastAPI / Uvicorn (MIT / BSD): used as packages; see requirements.txt.

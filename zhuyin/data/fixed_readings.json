@@ -1,5 +1,5 @@
 {
-  "_說明": "固定讀音詞表：pypinyin 對這些詞給的讀音是錯的（與兩岸差異無關），在這裡直接指定整個詞的讀音。與 taiwan_readings.json（兩岸讀音差異）分開，方便之後分辨哪些是『臺灣特有讀音』、哪些是『修 pypinyin 的錯』。zy 與詞逐字對應，null 表示該字不動；輕聲寫在後面（ㄈㄨ˙）。新增項目的來源要記在 _來源。只能依開發集（06、07、08）或使用者回報加詞，不可針對 09 最終驗證集的答錯加詞。",
+  "_note": "Fixed-readings word table: pypinyin gives wrong readings for these words (unrelated to cross-strait differences), so the reading of the whole word is specified here. Kept separate from taiwan_readings.json (cross-strait reading differences) so it stays clear which entries are Taiwan-specific readings and which fix pypinyin errors. zy corresponds to the word character by character; null leaves that character alone; the neutral tone is written after the symbols (ㄈㄨ˙). Record the source of every new entry in _source. Words may be added only from the dev sets (06, 07, 08) or user reports, never from errors on the 09 final validation set.",
   "words": [
     {
       "word": "處理",
@@ -7,7 +7,7 @@
         "ㄔㄨˇ",
         "ㄌㄧˇ"
       ],
-      "_來源": "06 句32"
+      "_source": "06 sentence 32"
     },
     {
       "word": "這種",
@@ -15,7 +15,7 @@
         null,
         "ㄓㄨㄥˇ"
       ],
-      "_來源": "06 句19"
+      "_source": "06 sentence 19"
     },
     {
       "word": "那種",
@@ -23,7 +23,7 @@
         null,
         "ㄓㄨㄥˇ"
       ],
-      "_來源": "06 句19 同型"
+      "_source": "06 sentence 19, same pattern"
     },
     {
       "word": "哪種",
@@ -31,7 +31,7 @@
         null,
         "ㄓㄨㄥˇ"
       ],
-      "_來源": "06 句19 同型"
+      "_source": "06 sentence 19, same pattern"
     },
     {
       "word": "睡不著",
@@ -40,7 +40,7 @@
         null,
         "ㄓㄠˊ"
       ],
-      "_來源": "06 句37"
+      "_source": "06 sentence 37"
     },
     {
       "word": "找不著",
@@ -49,7 +49,7 @@
         null,
         "ㄓㄠˊ"
       ],
-      "_來源": "作者指定（睡不著同型）"
+      "_source": "specified by the author (same pattern as 睡不著)"
     },
     {
       "word": "大夫",
@@ -57,7 +57,7 @@
         "ㄉㄞˋ",
         "ㄈㄨ˙"
       ],
-      "_來源": "06 句39"
+      "_source": "06 sentence 39"
     }
   ]
 }

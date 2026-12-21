@@ -1,4 +1,4 @@
-"""FastAPI 服務的測試（TestClient）：成功流程、各種錯誤碼、次數限制、逾時、下載。"""
+"""Tests for the FastAPI service (TestClient): success flow, error codes, rate limits, timeouts, downloads."""
 import os
 import re
 import tempfile
@@ -119,16 +119,16 @@ class TestSuccess(ApiTest):
         self.assertEqual(self.client.get("/healthz").json(), {"status": "ok"})
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
-        self.assertNotIn("__V__", home.text)                       # 版本號已換成實際數字
+        self.assertNotIn("__V__", home.text)                       # the version placeholder was replaced with a real number
         self.assertEqual(home.headers["cache-control"], "no-cache")
         for path in ("/static/style.css", "/static/app.js"):
-            self.assertEqual(self.client.get(path).headers["cache-control"], "no-cache")   # 不讓瀏覽器拿舊檔
+            self.assertEqual(self.client.get(path).headers["cache-control"], "no-cache")   # don't let browsers use stale files
         self.assertIn("nosniff", self.client.get("/").headers["x-content-type-options"])
 
     def test_upload_is_not_kept(self):
         self.post(make_pdf(1))
         results = sorted(os.listdir(self.settings.storage_dir))
-        self.assertEqual([r.rsplit(".", 1)[1] for r in results], ["jpg", "pdf"])     # 只有結果與縮圖，沒有原檔
+        self.assertEqual([r.rsplit(".", 1)[1] for r in results], ["jpg", "pdf"])     # only the result and thumbnail, no original file
 
 
 class TestErrors(ApiTest):
@@ -202,8 +202,8 @@ class TestRateLimit(ApiTest):
     def test_per_ip_limit_counts_only_valid_conversions(self):
         s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_per_ip=2)
         client = TestClient(create_app(s))
-        self.assertEqual(self.post(b"not a pdf", client=client).status_code, 400)       # 驗證失敗不扣額度
-        self.assertEqual(self.post(make_pdf(1), pages="9", client=client).status_code, 422)   # 選頁錯誤不扣額度
+        self.assertEqual(self.post(b"not a pdf", client=client).status_code, 400)       # a failed validation doesn't spend quota
+        self.assertEqual(self.post(make_pdf(1), pages="9", client=client).status_code, 422)   # an invalid page selection doesn't spend quota
         self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)
         self.assertEqual(self.post(make_pdf(1), client=client).status_code, 200)
         r = self.post(make_pdf(1), client=client)
@@ -242,7 +242,7 @@ class TestFeedback(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (200, {"ok": True}))
         (rec,) = self.records()
         self.assertEqual((rec["kind"], rec["contact"], rec["error_code"], rec["ua"]), ("problem", "a@example.com", "file_too_large", "TestBrowser/1.0"))
-        self.assertEqual(set(rec), {"time", "kind", "message", "contact", "word", "reading", "error_code", "ua", "request_id"})   # 沒有 IP、檔名、檔案內容
+        self.assertEqual(set(rec), {"time", "kind", "message", "contact", "word", "reading", "error_code", "ua", "request_id"})   # no IP, filename or file contents
 
     def test_validation(self):
         self.assertEqual(self.send(message="好").status_code, 400)

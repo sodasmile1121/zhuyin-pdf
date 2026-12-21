@@ -1,8 +1,8 @@
-"""注音 PDF 服務：單一 FastAPI 應用，同時提供頁面、上傳轉換與下載。
+"""Zhuyin PDF service: a single FastAPI app serving the page, upload/convert and download.
 
-POST /api/convert?pages=1-5,8   body = PDF 檔案內容（Content-Type: application/pdf）
-GET  /api/download/{id}          下載結果（24 小時內有效）
-GET  /healthz                    健康檢查
+POST /api/convert?pages=1-5,8   body = the PDF bytes (Content-Type: application/pdf)
+GET  /api/download/{id}          download the result (valid for 24 hours)
+GET  /healthz                    health check
 """
 import asyncio
 import contextlib
@@ -33,7 +33,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 class NoCacheStaticFiles(StaticFiles):
-    """靜態檔每次都向伺服器確認有沒有更新，避免瀏覽器拿舊的 CSS／JS 配新的 HTML，畫面就會壞掉。"""
+    """Make browsers revalidate static files every time, so an old cached CSS/JS never pairs with new HTML (which breaks the page)."""
 
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
@@ -42,7 +42,7 @@ class NoCacheStaticFiles(StaticFiles):
 
 
 def _static_version() -> str:
-    """靜態檔最後修改時間；放在網址後面（?v=），檔案一改，瀏覽器就一定會重新下載。"""
+    """Latest modification time of the static files; appended to URLs (?v=) so any change forces a re-download."""
     return str(int(max(p.stat().st_mtime for p in STATIC_DIR.rglob("*") if p.is_file())))
 MAX_PAGES_PARAM_LEN = 200
 FEEDBACK_MAX_BODY = 8192
@@ -58,13 +58,13 @@ PURGE_INTERVAL_SEC = 3600
 def _error(code: str, message: str, status: int, details: Optional[dict] = None, request_id: Optional[str] = None) -> JSONResponse:
     err = {"code": code, "message": message, "details": details or {}}
     if request_id:
-        err["request_id"] = request_id            # 使用者回報問題時附上，我們就能在日誌裡找到那次轉換
+        err["request_id"] = request_id            # Users attach it when reporting a problem, so we can find that conversion in the logs
     return JSONResponse({"error": err}, status_code=status,
                         headers={"Cache-Control": "no-store"})
 
 
 def _client_ip(request: Request, trust_proxy: bool) -> str:
-    # 部署在 Cloud Run 時要取代理加上的那一段；取哪一段需要在 staging 實測（第 4 階段），這裡預設不信任標頭
+    # On Cloud Run we must take the segment added by the proxy; which one needs checking on staging (phase 4), so the header is untrusted by default
     if trust_proxy:
         xff = request.headers.get("x-forwarded-for", "")
         if xff:
@@ -82,7 +82,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
-        async def purge_loop():                      # 每小時清掉過期的結果與縮圖
+        async def purge_loop():                      # purge expired results and thumbnails every hour
             while True:
                 await asyncio.to_thread(storage.purge)
                 await asyncio.sleep(PURGE_INTERVAL_SEC)
@@ -116,7 +116,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def convert(request: Request, pages: Optional[str] = None):
         started = time.monotonic()
         trace = (request.headers.get("x-cloud-trace-context") or "").split("/")[0] or None
-        request_id = secrets.token_hex(4)                       # 8 個隨機字元，與檔案內容、使用者都無關
+        request_id = secrets.token_hex(4)                       # 8 random characters, unrelated to the file contents or the user
         fields = {"event": "conversion", "trace": trace, "request_id": request_id}
 
         def fail(code, message, status, details=None, severity="WARNING"):
@@ -135,7 +135,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             in_path, out_path = os.path.join(tmp, "in.pdf"), os.path.join(tmp, "out.pdf")
             size, head = 0, b""
             with open(in_path, "wb") as f:
-                async for chunk in request.stream():          # 邊讀邊檢查大小，不信任 Content-Length
+                async for chunk in request.stream():          # check the size while reading; don't trust Content-Length
                     size += len(chunk)
                     if size > cfg.max_file_bytes:
                         return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。", 413)
@@ -155,7 +155,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
                 def on_validated(info: dict) -> None:
                     fields.update(total_pages=info["total_pages"], pages_selected=info["selected"])
-                    limiter.consume(ip)                         # 通過驗證才扣額度
+                    limiter.consume(ip)                         # spend quota only after validation passes
 
                 result = await asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
@@ -173,11 +173,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             with open(out_path, "rb") as f:
                 data = f.read()
             thumb = None
-            try:                                           # 輸出第一頁的縮圖（由後端轉成圖片，網頁不重新排注音）
+            try:                                           # thumbnail of the first output page (rendered by the backend; the web page never re-lays-out zhuyin)
                 with fitz.open(out_path) as out_doc:
                     thumb = out_doc[0].get_pixmap(dpi=THUMB_DPI, alpha=False).tobytes("jpeg", jpg_quality=80)
             except Exception:
-                thumb = None                               # 縮圖失敗不影響轉換結果
+                thumb = None                               # a failed thumbnail doesn't affect the conversion result
             rid = storage.save(data, thumb)
             notes = result["notes"]
             fields.update(result="success", output_pages=result["output_pages"], output_bytes=len(data),
@@ -211,7 +211,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/feedback")
     async def feedback(request: Request):
-        """使用者回報問題或建議。只收：類型、內容、選填聯絡方式、選填的錯誤代碼與瀏覽器資訊；不收檔案、檔名、IP。"""
+        """User problem reports and suggestions. Collected: kind, content, optional contact, optional error code and browser info. Never files, filenames or IPs."""
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > FEEDBACK_MAX_BODY:
             return _error("invalid_feedback", "內容太長了，請精簡一點再送出。", 413)
@@ -227,12 +227,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         def clean(v, limit):
             return _CONTROL.sub("", v).strip()[:limit] if isinstance(v, str) else ""
 
-        if clean(data.get("website"), 100):                         # 蜜罐欄位：真人看不到也不會填，機器人才會填
-            return JSONResponse({"ok": True})                       # 假裝成功，什麼都不存
+        if clean(data.get("website"), 100):                         # Honeypot field: humans can't see it, bots fill it in
+            return JSONResponse({"ok": True})                       # pretend success, store nothing
         kind = data.get("kind") if data.get("kind") in FEEDBACK_KINDS else "other"
         message = clean(data.get("message"), FEEDBACK_MSG_MAX + 1)
         word, reading = clean(data.get("word"), FEEDBACK_WORD_MAX), clean(data.get("reading"), FEEDBACK_READING_MAX)
-        if kind == "zhuyin":                                        # 「注音有錯」：一定要說是哪個字／詞，補充說明選填
+        if kind == "zhuyin":                                        # "zhuyin is wrong": must name the character/word; extra detail is optional
             if not word:
                 return _error("invalid_feedback", "請告訴我們是哪個字或哪個詞的注音不對。", 400)
         else:
@@ -256,7 +256,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             with feedback_lock, open(cfg.feedback_file, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError:
-            pass                                                    # 存檔失敗不影響使用者；日誌仍然會有一份
+            pass                                                    # a failed write doesn't affect the user; the log still has a copy
         log_event("INFO", event="feedback", **{k: v for k, v in record.items() if k != "time"})
         return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 

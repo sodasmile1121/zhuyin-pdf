@@ -1,6 +1,6 @@
-"""在獨立的子行程裡轉換 PDF：惡意或損毀的檔案造成當機、卡死，都不會拖垮服務本身。
+"""Convert the PDF in a separate subprocess, so a malicious or corrupt file that crashes or hangs cannot take the service down.
 
-子行程流程：驗證（能開、沒加密、選頁合法）→ 回報給父行程 → 父行程決定要不要放行（例如扣每日額度）→ 轉換。
+Child flow: validate (opens, not encrypted, valid page selection) -> report to the parent -> parent decides whether to let it proceed (e.g. spend daily quota) -> convert.
 """
 import multiprocessing as mp
 import time
@@ -58,7 +58,7 @@ def _recv(parent, proc, deadline: float):
         raise ConvertError("timeout", "這份檔案處理太久了，已經中止。請試著只轉換部分頁面。", 504)
     try:
         msg = parent.recv()
-    except EOFError:                                  # 子行程意外結束（例如被作業系統砍掉）
+    except EOFError:                                  # The child exited unexpectedly (e.g. killed by the OS)
         raise ConvertError("corrupt_pdf", "這個檔案無法處理，可能已經損壞。", 400)
     if msg[0] == "error":
         raise ConvertError(msg[1], msg[2], _STATUS.get(msg[1], 400), msg[3])
@@ -75,7 +75,7 @@ def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout
     start = time.monotonic()
     try:
         msg = _recv(parent, proc, start + validate_timeout)
-        on_validated(msg[1])                          # 例如扣每日額度；超過會丟出例外
+        on_validated(msg[1])                          # e.g. spend daily quota; raises if over the limit
         parent.send("go")
         return _recv(parent, proc, start + timeout)[1]
     finally:

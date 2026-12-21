@@ -14,7 +14,7 @@ def extract_text_from_pdf(file_path: str) -> List[str]:
     return res
 
 
-# 中文全形標點維持原樣，不被 NFKC 轉成半形
+# Keep Chinese full-width punctuation as is; don't let NFKC turn it half-width
 KEEP_FULLWIDTH = set("，。、；：？！（）「」『』《》〈〉【】〔〕～…—‧·﹏")
 
 
@@ -24,7 +24,7 @@ def clean_text(text: str) -> str:
     text = ''.join(c if c in KEEP_FULLWIDTH else unicodedata.normalize('NFKC', c) for c in text)
 
     def _space(m):
-        # 只有「英數字 空白 英數字」才保留一個空格（例如 Hello world），其餘空白一律移除
+        # Keep a single space only between alphanumerics (e.g. Hello world); remove all other whitespace
         before = text_[m.start() - 1] if m.start() > 0 else ''
         after = text_[m.end()] if m.end() < len(text_) else ''
         return ' ' if (before.isascii() and before.isalnum() and after.isascii() and after.isalnum()) else ''

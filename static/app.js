@@ -7,7 +7,7 @@ let chosen = null;
 const show = (id, on) => { $(id).hidden = !on; };
 function resetMessages() { show("status", false); show("error", false); show("result", false); }
 
-/* ---------- 頁碼輸入：即時檢查格式（伺服器才是最後的依據） ---------- */
+/* ---------- Page-number input: live format check (the server has the final say) ---------- */
 function normalizeSpec(s) {
   return s.normalize("NFKC").replace(/[、，;；]/g, ",").replace(/[–—－‐‑‒―~～ー]/g, "-").replace(/\s+/g, "");
 }
@@ -52,7 +52,7 @@ function setFile(f) {
   } else {
     $("file-label").textContent = f.name;
     $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`;
-    if (f.size > MAX_MB * 1048576) {      // 大檔案：改成只上傳使用者選的頁面
+    if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
       $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB。請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`;
       $("partial").checked = true;
     }
@@ -68,7 +68,7 @@ function showError(err) {
   $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試。";
   show("error", true);
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
-    $("partial").checked = true;                          // 超過上限：自動勾選「只轉換部分頁面」並給選項
+    $("partial").checked = true;                          // over the limit: tick "convert only some pages" automatically and offer options
     const total = err.details.total_pages, max = err.details.max_pages || MAX_PAGES;
     const chips = $("chips");
     chips.textContent = "";
@@ -102,7 +102,7 @@ function showResult(body) {
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-/* ---------- 大檔案：在瀏覽器先切出選的頁面，再上傳 ---------- */
+/* ---------- Big files: slice the selected pages in the browser, then upload ---------- */
 function loadPdfLib() {
   if (window.PDFLib) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -183,10 +183,10 @@ function upload(file, pagesParam, pageMap) {
   xhr.onload = () => {
     $("go").dataset.busy = "0";
     let resp = null;
-    try { resp = JSON.parse(xhr.responseText); } catch (e) { /* 不是 JSON */ }
+    try { resp = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
     if (resp && (resp.request_id || (resp.error && resp.error.request_id))) lastRequestId = resp.request_id || resp.error.request_id;
     if (xhr.status === 200 && resp) {
-      if (pageMap) {   // 伺服器看到的是切出來的小檔案（頁碼 1..k），換回原檔的頁碼
+      if (pageMap) {   // the server saw the sliced small file (pages 1..k); map back to the original page numbers
         const orig = (p) => pageMap[p - 1];
         resp.source_pages = resp.source_pages.map(orig);
         resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
@@ -208,13 +208,13 @@ drop.addEventListener("drop", (e) => {
   e.preventDefault(); drop.classList.remove("over");
   if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
 });
-// 點擊上傳框：<label> 本來就會打開檔案選擇視窗，不要再自己呼叫 click()（那個合成的 click 會冒泡回 label，
-// 被 preventDefault 取消，檔案選擇視窗就永遠打不開）
-drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });   // 鍵盤操作：click 事件不會被取消
+// Clicking the upload box: the <label> already opens the file picker, so don't call click() yourself (that synthetic click
+// bubbles back to the label and is cancelled by preventDefault, so the file picker would never open)
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });   // keyboard use: the click event is not cancelled
 
-/* ---------- 意見回饋：右下角面板 ---------- */
-let lastErrorCode = "";   // 最近一次轉換失敗的錯誤代碼（使用者勾選才會附上）
-let lastRequestId = "";   // 最近一次轉換的請求編號（成功或失敗都有），讓我們能在日誌裡找到那次轉換
+/* ---------- Feedback: bottom-right panel ---------- */
+let lastErrorCode = "";   // error code of the latest failed conversion (attached only if the user ticks the box)
+let lastRequestId = "";   // request ID of the latest conversion (success or failure), so we can find that conversion in the logs
 const fb = { panel: $("fb-panel"), form: $("fb-form"), msg: $("fb-message"), err: $("fb-error"), send: $("fb-send"), btn: $("fb-open") };
 const fbKind = () => document.querySelector('input[name="fb-kind"]:checked').value;
 
@@ -250,7 +250,7 @@ async function fbSubmit(e) {
     if (r.ok) {
       fb.form.hidden = true; $("fb-done").hidden = false;
       fb.msg.value = ""; $("fb-contact").value = ""; $("fb-word").value = ""; $("fb-reading").value = "";
-      setTimeout(fbClose, 1600);                       // 送出後，感謝畫面停一下就自動收起來
+      setTimeout(fbClose, 1600);                       // after sending, the thank-you screen stays briefly and then closes itself
     } else {
       fbError((resp.error && resp.error.message) || "送出失敗，請稍後再試。");
     }

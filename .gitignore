@@ -1,8 +1,8 @@
-# 有版權的測試讀物與輸出：絕對不能 commit
+# Copyrighted test readings and output: never commit
 test_pdfs/
 test_output/
 
-# 環境與暫存
+# Environments and caches
 python-worker/venv/
 venv/
 .venv/
@@ -13,12 +13,12 @@ __pycache__/
 htmlcov/
 .pytest_cache/
 
-# 最終驗證集（09）：只留在本機，不能 commit、不能公開
+# Final validation set (09): stays on the local machine, never commit or publish
 eval_private/
 
-# 使用者回饋（含聯絡方式，不能 commit）
+# User feedback (contains contact details; never commit)
 feedback/
 
-# 其他
+# Other
 .claude/
 *.log

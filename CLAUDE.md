@@ -1,268 +1,272 @@
-# CLAUDE.md：注音 PDF 產品版
+# CLAUDE.md: Zhuyin PDF product version
 
-## 這是什麼
+Everything in the repo except the website UI is written in English. The website UI, the user-facing error messages, and the Chinese test data and word tables stay in Traditional Chinese.
 
-把現成的 PDF（兒童讀物、講義、文章）上傳，輸出**加上注音、重新排版好的 PDF**。
+## What this is
 
-- **目標使用者**：臺灣國小低年級學生的家長與老師、海外臺灣移民家庭與臺灣人辦的中文學校
-- **差異化**：現有工具（波波注音、ToneOZ、Word 注音標示）都要使用者自己輸入或貼上文字；本產品直接處理**現成的 PDF**，省掉「複製文字、整理換行、另外貼圖」的整段麻煩
-- **產品定位**：小眾版的 iLovePDF。一件事做到好，不用註冊，打開就能用
-- **使用情境：以電腦的瀏覽器為主**（上傳 PDF、下載、印出來）。手機不是優先，不為手機特別設計功能；頁面在窄視窗下只要不壞版、不出現左右捲動即可
-- **對使用者的說法**：不是「複製原版面」，而是「把每一頁整理成**圖在上、注音文字在下**的閱讀版」。不要宣傳成保留原版面
+A user uploads an existing PDF (a children's book, worksheet or article) and gets back a **re-laid-out PDF with zhuyin (Bopomofo) added**.
 
-## 與原專案的關係
+- **Target users**: parents and teachers of lower-grade primary pupils in Taiwan; overseas Taiwanese immigrant families; Chinese schools run by Taiwanese people
+- **Differentiation**: existing tools (波波注音, ToneOZ, Word's phonetic guide) all make users type or paste text themselves. This product works on the **existing PDF**, which removes the whole chore of copying text, cleaning up line breaks and pasting images separately
+- **Positioning**: a niche iLovePDF. Do one thing well; no sign-up; works as soon as the page opens
+- **Usage: desktop browser first** (upload a PDF, download, print). Phones are not a priority and no feature is designed specially for them; at narrow widths the page only needs to not break and not scroll horizontally
+- **What to tell users**: it does not "copy the original layout". It "turns every page into a reading edition with **the picture on top and the zhuyin text below**". Never advertise it as preserving the original layout
 
-- 原專案（Go gateway + Redis Streams + Python worker + Postgres + S3）是**架構展示版**，已凍結，**不要修改它**
-- 本 repo 是**產品版**：以市場需求為導向、以最快速度上線與迭代
-- 注音轉換與 PDF 處理邏輯源自原專案的 Python worker，已在本 repo 大幅改寫；其餘架構不沿用
+## Relationship to the original project
 
-## 協作方式
+- The original project (Go gateway + Redis Streams + Python worker + Postgres + S3) was an **architecture showcase**. It is frozen: **do not modify it**
+- This repo is the **product version**: driven by market needs, aiming to ship and iterate as fast as possible
+- The zhuyin conversion and PDF handling come from the original project's Python worker and have been heavily rewritten here; the rest of that architecture is not reused
 
-- 作者不會逐行 review 程式碼。由你負責實作，但每完成一個階段，用幾句話說明：做了什麼、為什麼這樣做、有什麼風險
-- 遇到會影響**成本、隱私、資安、授權**的決定，先停下來問，不要自己決定
-- **任何影響注音判斷的改動**（新規則、新套件、修改詞表），都要先跟作者確認
-- 安裝新套件前先問
-- 優先選擇簡單、好維護的做法。不要引入目前用不到的元件
+## How we work together
 
-## 授權與公開原始碼
+- The author does not review code line by line. You implement, and after each phase explain in a few sentences what you did, why, and what the risks are
+- For decisions affecting **cost, privacy, security or licensing**, stop and ask instead of deciding yourself
+- **Any change that affects zhuyin judgement** (new rules, new packages, edits to word tables) must be confirmed with the author first
+- Ask before installing a new package
+- Prefer simple, maintainable solutions. Don't introduce components that aren't needed yet
 
-- 本專案使用 **PyMuPDF（AGPL-3.0）**，因此本 repo **公開原始碼，以 AGPL-3.0 授權**
-- 網站頁尾必須放**原始碼連結**（AGPL 對網路服務的要求）
-- repo 公開前必須完成：
-  - 用 gitleaks 之類的工具掃描**整個 git 歷史**，確認沒有任何金鑰或密碼
-  - 確認 `test_pdfs/`、`test_output/` 與任何有版權的讀物**從未被 commit 過**
-  - 根目錄放 AGPL-3.0 的 `LICENSE`
-  - 字型（Noto，OFL 授權）要附上授權文字
-- 新增任何套件前，確認授權與 AGPL 相容
+## Licensing and open source
 
-## 目錄結構（第 1 階段後）
+- The project uses **PyMuPDF (AGPL-3.0)**, so this repo is **open source under AGPL-3.0**
+- The site footer must carry a **source-code link** (AGPL's requirement for network services)
+- Before the repo is made public:
+  - Scan the **whole git history** with a tool such as gitleaks to confirm there are no keys or passwords
+  - Confirm that `test_pdfs/`, `test_output/` and any copyrighted reading were **never committed**
+  - Put the AGPL-3.0 `LICENSE` in the repo root
+  - Ship the licence text for the font (Noto, OFL)
+- Before adding any package, check that its licence is compatible with AGPL
 
-- `zhuyin/`：轉換函式庫（抽取、排版、注音畫法、注音規則、詞表 `data/`、字型 `fonts/`）
-- `app/`：FastAPI 服務（`main`、`runner` 子行程轉換、`limits`、`storage`、`log`、`config`）
-- `static/`：單一頁面（精簡的單欄設計，不放對照圖，行銷素材由作者另外做；不可以出現左右捲動）；`tests/`：單元測試；`eval/`、`test_pdfs/`：測試檔
-- 轉換成功後，後端用 PyMuPDF 把輸出第一頁轉成縮圖（JPEG），與結果 PDF 一起放在私有儲存、規則相同（24 小時失效並刪除；`GET /api/thumbnail/{id}`）。網頁不用 HTML 重新排注音
-- 選頁介面：勾選「只轉換部分頁面」才出現頁碼輸入框；超過 30 頁時自動勾選並給「第 1–30 頁」這類按鈕
-- **大檔案（超過 20 MB）只轉部分頁面**：瀏覽器用 pdf-lib（MIT，已放在 `static/vendor/`，授權與出處見 `NOTICE`）先把選的頁面切出來，只上傳那幾頁（其他頁不會離開使用者的電腦）；上傳的是新檔案，頁碼為 1..k，前端再換回原檔頁碼顯示。切完仍超過 20 MB 就回報錯誤。要整份轉換的大檔案，請使用者先自行壓縮（網站不做壓縮功能）
-- API 的上傳是「請求本文就是 PDF」（`POST /api/convert?pages=...`，Content-Type: application/pdf），不用 multipart，少一個套件
+## Directory layout (after phase 1)
 
-## 架構原則
+- `zhuyin/`: the conversion library (extraction, layout, zhuyin painting, zhuyin rules, word tables in `data/`, fonts in `fonts/`)
+- `app/`: the FastAPI service (`main`, `runner` for subprocess conversion, `limits`, `storage`, `log`, `config`)
+- `static/`: a single page (a minimal single-column design; no comparison image, the author makes marketing material separately; no horizontal scrolling allowed). `tests/`: unit tests. `eval/`, `test_pdfs/`: test files
+- After a successful conversion the backend renders the first output page to a thumbnail (JPEG) with PyMuPDF and stores it next to the result PDF under the same rules (private, expires and is deleted after 24 hours; `GET /api/thumbnail/{id}`). The web page never re-lays-out zhuyin in HTML
+- Page-selection UI: the page-number box appears only when "convert only some pages" is ticked; over 30 pages it is ticked automatically and offers buttons such as "pages 1-30"
+- **Big files (over 20 MB) are converted only in part**: the browser uses pdf-lib (MIT, vendored in `static/vendor/`; licence and origin in `NOTICE`) to slice out the selected pages and uploads just those (the other pages never leave the user's computer). What is uploaded is a new file with pages 1..k; the front end maps the numbers back to the original pages for display. If the slice is still over 20 MB, report an error. For a big file that must be converted whole, ask the user to compress it first (the site has no compression feature)
+- The API upload is "the request body is the PDF" (`POST /api/convert?pages=...`, Content-Type: application/pdf), not multipart, which saves a package
 
-- **單一 Python 服務**（例如 FastAPI），同時負責上傳 API 與轉換。不需要 Go gateway、Redis、獨立 worker
-- **部署在可以縮到零的平台**（例如 Google Cloud Run），沒有人用時不產生運算費用
-- **處理方式：同步處理**。實測圖片多的繪本約 0.34 秒／頁，30 頁約 10 秒；純文字幾乎即時。上線前要在 Cloud Run 上實測一次
-- **不用 WebSocket**。若之後改成非同步，進度一律用輪詢（每 2 到 3 秒一次）。理由：WebSocket 長連線會讓執行個體一直醒著、持續計費；轉換時間短，輪詢延遲感覺不出來；輪詢不需要處理斷線重連
-- **檔案存放**：上傳檔與結果放在物件儲存（例如 Cloud Storage），**不可公開**，只能透過有期限的連結下載；設定生命週期規則，**24 小時後自動刪除**
-- **MVP 階段不需要資料庫**：
-  - 同步處理時不需要存任務狀態
-  - **例外：每個 IP 的每日次數限制需要共享狀態。** 計數不能放在記憶體。實作前比較兩種做法並說明取捨：(a) 有免費額度的小型儲存（例如 Firestore）；(b) 平台層級的流量限制
-- **依賴版本**：PyMuPDF 固定為 **1.27.2.2**（requirements.txt）（刪除文字的 `apply_redactions` 只在這個版本驗證過）
+## Architecture principles
 
-## 注音判斷流程（已定案）
+- **One Python service** (e.g. FastAPI) that handles both the upload API and conversion. No Go gateway, Redis or separate worker
+- **Deploy on a platform that scales to zero** (e.g. Google Cloud Run), so there is no compute cost when nobody is using it
+- **Processing is synchronous.** Measured: an image-heavy picture book takes about 0.34 s per page, 30 pages about 10 s; pure text is almost instant. Measure once on Cloud Run before launch
+- **No WebSocket.** If processing ever becomes asynchronous, progress is always by polling (every 2 to 3 seconds). Reasons: a long-lived WebSocket keeps the instance awake and billed; conversions are short, so polling latency is unnoticeable; polling needs no reconnect handling
+- **File storage**: uploads and results live in object storage (e.g. Cloud Storage), **never public**, downloadable only through time-limited links; a lifecycle rule **deletes them after 24 hours**
+- **No database in the MVP**:
+  - synchronous processing needs no job state
+  - **Exception: the per-IP daily limit needs shared state.** Counts cannot live in memory. Before implementing, compare two approaches and explain the trade-offs: (a) a small store with a free tier (e.g. Firestore); (b) platform-level rate limiting
+- **Dependency version**: PyMuPDF is pinned to **1.27.2.2** (requirements.txt); `apply_redactions`, used to delete text, has been verified only on this version
 
-依序執行：
+## Zhuyin judgement pipeline (settled)
 
-1. **OpenCC 逐字繁轉簡**（`opencc-python-reimplemented`，t2s，只做逐字轉換、不做詞彙轉換，字數不變，讀音一一對回原字）。原因：pypinyin 的詞庫以簡體為主，繁體詞組比對不到
-2. **「著」規則**：不在讀 ㄓㄨˋ 的保護詞表中時，先轉成「着」再查讀音
-   - 保護詞表：著作、著名、顯著、名著、原著、巨著、土著、著稱、卓著、昭著、編著、專著
-   - **「論著」已移除**（會誤傷「討論著」「談論著」）
-3. **pypinyin 整段轉換**（以標點切開的段落為單位，詞組判斷有效）
-4. **臺灣讀音修正表** `taiwan_readings.json`：表示「差距」的「差」→ ㄔㄚ（差不多、差點、差一點、差很多、差太多、差得多）；傍晚的「傍」→ ㄅㄤ；「夕」→ ㄒㄧˋ；著急的「著」→ ㄓㄠ；「髮」→ ㄈㄚˇ；模樣的「模」→ ㄇㄛˊ。要擴充直接加項目；後面這些來自使用者回報，並對照教育部辭典確認
-5. **固定讀音詞表** `fixed_readings.json`：pypinyin 給錯的詞，直接指定整個詞的讀音（`zy` 與詞逐字對應，`null` 表示不動）。目前：處理 → ㄔㄨˇ ㄌㄧˇ；這種／那種／哪種 → 種 ㄓㄨㄥˇ；睡不著／找不著 → 著 ㄓㄠˊ；大夫 → ㄉㄞˋ ˙ㄈㄨ。
-   - **與 `taiwan_readings.json` 分開**：臺灣表放的是「兩岸讀音差異」（大陸讀音對、臺灣不同），這張放的是「pypinyin 的錯」（與兩岸無關，例如「處理」在大陸也讀 chǔlǐ）。分開才能分辨哪些是臺灣特有、哪些是修錯，也不會讓臺灣表變成雜物箱
-   - 每個項目要寫 `_來源`；**只能依開發集（06、07、08）或使用者回報加詞，不可針對 09 最終驗證集的答錯加詞**
-6. **「地」「得」助詞規則**（`zhuyin/de_rules.py`；詞表依一般中文知識整理，**不是從測試句挑的**）
-   - **「地」**（`apply_de_particle`，只會把 ㄉㄧˋ 改成 ˙ㄉㄜ，不動其他讀音）
-   - 規則 A：疊字（AA、AABB、ABAB）＋地 → ˙ㄉㄜ；後接圖、球、區、方、震、理、址、位、板、毯、點、帶時不套用
-   - 規則 B：常見形容詞／副詞白名單（約 250 個，例如開心、認真、和藹、突然、仔細）＋地＋常見動詞白名單 → ˙ㄉㄜ
-   - 原則：寧可漏判，不可誤判
-   - **「得」**（`apply_de_complement`，只動 pypinyin 給 ㄉㄜˊ 的「得」）：
-     - 「動詞或形容詞＋得＋程度或結果」→ ˙ㄉㄜ（畫得很漂亮、跑得比我快）
-     - 「動詞＋得＋下／完／動／起／了」（可能補語）→ ˙ㄉㄜ（吃得完、搬得動、放得下）
-     - 「人稱代名詞或『還、就、總、都、也、非』＋得＋動詞」→ ㄉㄟˇ（我們得回家、非得你來；代名詞與「得」之間可夾今天、早、先等時間／副詞）
-     - 固定詞不動：得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得
-     - 規則順序：先補語（1、2），再「必須」（3）
-7. **「一」「不」變調**（`tone_sandhi.py`，最後執行；判斷時用後字的本調）
-   - 「不」：後接四聲 → ㄅㄨˊ；其他 → ㄅㄨˋ；A不A 中間 → ˙ㄅㄨ；差不多 → ˙ㄅㄨ
-   - 「一」：後接一、二、三聲 → ㄧˋ；後接四聲 → ㄧˊ；重疊動詞中間（看一看）→ ˙ㄧ；量詞重疊（一個一個）照常變調
-   - 「一」維持本調 ㄧ：統一、唯一、萬一、十一、之一、專一、單一、劃一；第一、一月、一號、一樓、星期一、週一、禮拜一、一年級；逐字唸的數字
+Executed in this order:
 
-**刻意不做的規則**
-- **連詞「和」→ ㄏㄢˋ：不做**。ㄏㄜˊ 在臺灣可接受，但把「和尚」「柔和」讀成 ㄏㄢˋ 是真的錯誤，風險大於好處
-- **jieba 斷詞與詞性標註：暫不裝**
+1. **OpenCC character-by-character traditional-to-simplified** (`opencc-python-reimplemented`, t2s; character-level only, no word-level conversion, so the length is unchanged and each reading maps back to the original character). Reason: pypinyin's dictionary is mostly simplified, so traditional phrases don't match
+2. **"著" rule**: unless the word is in the protected list where it reads ㄓㄨˋ, convert it to "着" first and then look up the reading
+   - Protected words: 著作、著名、顯著、名著、原著、巨著、土著、著稱、卓著、昭著、編著、專著
+   - **"論著" was removed** (it wrongly hit "討論著" and "談論著")
+3. **pypinyin on whole segments** (segments split at punctuation, so phrase-level judgement works)
+4. **Taiwan readings table** `taiwan_readings.json`: "差" meaning "difference" -> ㄔㄚ (差不多、差點、差一點、差很多、差太多、差得多); the 傍 of 傍晚 -> ㄅㄤ; "夕" -> ㄒㄧˋ; the 著 of 著急 -> ㄓㄠ; "髮" -> ㄈㄚˇ; the 模 of 模樣 -> ㄇㄛˊ. Extend by adding entries; the later ones came from user reports and were checked against the MOE dictionary
+5. **Fixed-readings word table** `fixed_readings.json`: words pypinyin gets wrong; the reading of the whole word is specified directly (`zy` corresponds to the word character by character, `null` means leave alone). Currently: 處理 -> ㄔㄨˇ ㄌㄧˇ; 這種/那種/哪種 -> 種 ㄓㄨㄥˇ; 睡不著/找不著 -> 著 ㄓㄠˊ; 大夫 -> ㄉㄞˋ ˙ㄈㄨ
+   - **Kept separate from `taiwan_readings.json`**: the Taiwan table holds cross-strait reading differences (the mainland reading is right, Taiwan differs); this one holds pypinyin errors (unrelated to the strait, e.g. 處理 is chǔlǐ on the mainland too). Keeping them apart shows which entries are Taiwan-specific and which are fixes, and stops the Taiwan table from becoming a junk drawer
+   - Every entry carries a `_source`; **words may be added only from the dev sets (06, 07, 08) or user reports, never from errors on the 09 final validation set**
+6. **"地" and "得" particle rules** (`zhuyin/de_rules.py`; the word lists come from general knowledge of Chinese, **not from test sentences**)
+   - **"地"** (`apply_de_particle`; only changes ㄉㄧˋ to ˙ㄉㄜ, never other readings)
+   - Rule A: reduplication (AA, AABB, ABAB) + 地 -> ˙ㄉㄜ; not applied when followed by 圖、球、區、方、震、理、址、位、板、毯、點、帶
+   - Rule B: whitelist of common adjectives/adverbs (about 250, e.g. 開心、認真、和藹、突然、仔細) + 地 + whitelist of common verbs -> ˙ㄉㄜ
+   - Principle: better to miss than to misjudge
+   - **"得"** (`apply_de_complement`; only touches a 得 that pypinyin gave ㄉㄜˊ):
+     - verb or adjective + 得 + degree or result -> ˙ㄉㄜ (畫得很漂亮, 跑得比我快)
+     - verb + 得 + 下/完/動/起/了 (potential complement) -> ˙ㄉㄜ (吃得完, 搬得動, 放得下)
+     - personal pronoun or 還/就/總/都/也/非 + 得 + verb -> ㄉㄟˇ (我們得回家, 非得你來; time words / adverbs such as 今天, 早, 先 may sit between the pronoun and 得)
+     - fixed words left alone: 得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得
+     - rule order: complements first (1, 2), then "must" (3)
+7. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
+   - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; in A不A -> ˙ㄅㄨ; 差不多 -> ˙ㄅㄨ
+   - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
+   - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
 
-**準確率紀錄**（**06、07、08 都是開發集**：可以拿來找問題、設計規則；**09 是最終驗證集，只量一次，對外的準確率以 09 為準**）
+**Rules deliberately not implemented**
+- **Conjunction "和" -> ㄏㄢˋ: not done.** ㄏㄜˊ is acceptable in Taiwan, but reading 和尚 or 柔和 as ㄏㄢˋ would be a real error, so the risk outweighs the benefit
+- **jieba segmentation and part-of-speech tagging: not installed for now**
 
-| 階段 | 06（83 字） | 07（99 字） | 08（75 字） |
+**Accuracy record** (**06, 07 and 08 are dev sets**: use them to find problems and design rules; **09 is the final validation set, measured once, and the public accuracy figure is 09's**)
+
+| Stage | 06 (83 chars) | 07 (99 chars) | 08 (75 chars) |
 |---|---|---|---|
-| 原始 worker | 66.3% | 未量 | 未量 |
-| 加入 OpenCC 繁轉簡 | 78.3% | 未量 | 未量 |
-| 加入「著」規則、臺灣讀音修正表 | 84.3% | 未量 | 未量 |
-| 加入「地」規則、「一」「不」變調 | 85.5% | 83.8%（83/99） | 未量 |
-| 加入固定讀音詞表 | 90.4% | 85.9%（85/99） | 未量 |
-| 加入「得」規則、擴充「地」白名單、臺灣表加「差」 | 92.8%（77/83） | 90.9%（90/99） | **93.3%（70/75）**（首次量，未針對它調整） |
+| Original worker | 66.3% | not measured | not measured |
+| + OpenCC traditional-to-simplified | 78.3% | not measured | not measured |
+| + "著" rule, Taiwan readings table | 84.3% | not measured | not measured |
+| + "地" rule, 一/不 tone sandhi | 85.5% | 83.8% (83/99) | not measured |
+| + fixed-readings word table | 90.4% | 85.9% (85/99) | not measured |
+| + "得" rule, extended "地" whitelist, "差" in the Taiwan table | 92.8% (77/83) | 90.9% (90/99) | **93.3% (70/75)** (first measurement, not tuned for it) |
 
-**最終驗證集 09（只量一次，已於 2026-12-17 量過）：96.4%（80/83）**，設定是目前的流程（沒有採用教育部辭典）。之後不要再為它調規則；若要換新設定，需要新的一份驗證集。
+**Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the current pipeline (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
 
-**09 的額外比較（作者要求，所以 09 已不再是乾淨的驗證集）**：加入教育部辭典（簡編本，保留我們的詞表）= 97.6%（81/83），比現行的 96.4%（80/83）多答對 1 個字（時差的「差」ㄔㄚ）；樣本太小，差異不具統計意義。
+**Extra comparison on 09 (requested by the author, so 09 is no longer a clean validation set)**: adding the MOE dictionary (concise edition, keeping our word tables) = 97.6% (81/83), one more character correct than the current 96.4% (80/83) (the 差 of 時差, ㄔㄚ). The sample is too small for the difference to be statistically meaningful.
 
-注意：06、07 的錯誤都參與過規則設計，數字**偏高**；08 是第一次量、事前沒有針對它調整，比較接近真實。對外的數字只看 09（最終驗證集，只量一次）。
+Note: the errors in 06 and 07 took part in rule design, so those numbers are **inflated**; 08 was first measured without prior tuning and is closer to reality. The public figure is 09's alone (final validation set, measured once).
 
-**答案表已依教育部辭典更正（作者確認）**：「著急」著 → ㄓㄠ（06）、「髮」→ ㄈㄚˇ、「模樣」模 → ㄇㄛˊ（08）；臺灣表同步加入這三項。更正之後，06、07、08 的分數都沒有變（因為現行流程也一併改了）。
+**The answer keys were corrected against the MOE dictionary (confirmed by the author)**: 著 of 「著急」 -> ㄓㄠ (06), 「髮」 -> ㄈㄚˇ, 模 of 「模樣」 -> ㄇㄛˊ (08); the Taiwan table gained the same three entries. After the correction the 06, 07 and 08 scores did not change (the current pipeline was changed to match).
 
-## 排版（已定案：方案 A，用 reportlab 自己畫）
+## Layout (settled: option A, drawn directly with reportlab)
 
-**模組分工**（換成注音字型方案時，只需換掉 `zhuyin_painter`）
-- `document_extractor.py`：取出內容，依閱讀順序排好文字段落與圖片
-- `layout.py`：斷行、換頁、圖片位置
-- `zhuyin_painter.py`：注音畫法。排版只透過 `cell_width()` 與 `draw()` 使用它
+**Module split** (to move to a zhuyin-font approach, only `zhuyin_painter` needs replacing)
+- `document_extractor.py`: extracts content, with text paragraphs and images in reading order
+- `layout.py`: line breaking, pagination, image placement
+- `zhuyin_painter.py`: how zhuyin is drawn. Layout uses it only through `cell_width()` and `draw()`
 
-**頁面規則**
-- **原書一頁 → 輸出一頁**：該頁圖片等比例縮放放在上方，文字加注音、用**整個頁寬**排在下方（不沿用原本的文字框寬度）
-- 放不下時先縮圖（最小到頁高 1/3），還放不下才接下一頁；溢出很少時可再縮到 15% 擠回同頁，避免只剩一兩行的頁面
-- **閱讀順序**依位置排序（上到下、左到右），不照 PDF 內部記錄的順序
-- **跨頁**（橫向頁面、左右兩半各自都有文字時）：
-  - **有大圖橫跨中線**（面積佔整頁 10% 以上）→ **不切開**：整張圖放在上方，下面先排左半文字、再排右半文字
-  - **沒有跨頁大圖** → 從中線切成左、右兩頁，先左後右
-  - 只有一邊有文字 → 當成一般頁，不切
-- **直排文字**：單欄、上下相接的單字區塊合併成一行
-- **保底規則：看不懂的區域保留原樣**。判斷不出閱讀順序的文字區域**不抽文字**，整塊當成圖片保留（沒有注音，但不會出現亂碼）。目前的判斷條件：
-  - **旋轉文字**：文字方向不是水平（PyMuPDF 的 line dir 非 (1, 0)）
-  - **弧形／散落的單字**：三個以上左右相連、字數 ≤ 2 的小區塊
-  - **多欄直排**：兩欄以上直排，欄中心距離小於 3 個字且上下範圍有重疊
-  - 區域若已在某張圖片裡，就隨該圖保留（文字不刪）；不在圖裡則另外截成一張圖
-  - 兩個相連的小區塊仍會合併成一行文字（不算看不懂）
-- **重複文字合併**：原 PDF 為了做粗體、陰影（或疊一層注音字型）會把同一段文字畫兩次。處理方式：
-  - 同一頁內「內容相同、位置偏移 ≤ 4 pt」的行只留一份
-  - 兩個區塊「文字本體（去掉標點）相同或為另一塊的一部分、位置重疊 > 50%」→ 留文字較長（通常帶標點）的那份
-  - 同一區塊內「一個字一行」的那一層，若合起來正好是其他行的文字 → 丟掉那一層
-- **有框線的表格保留原樣**：用 PyMuPDF 的 `find_tables()` 找出有框線、至少 2 列 × 2 欄的表格，整個表格區域當成圖片保留（套用保底規則），不抽表格裡的文字，所以表格內的字**沒有注音**；表格以外照常加注音。**表格圖片留在原本的閱讀順序裡**，與前後的文字照原本的上下關係排列（插圖仍放在頁面上方）。**表格圖片只能等比例放大（最多 1.5 倍）到頁寬、不能變形**，並用較高解析度轉圖（最高 300 dpi、寬 1800 px）避免模糊；上下間距縮小。沒有框線的表格偵測不到，不處理
-- 頁面上下邊緣的**孤立數字**（頁碼、價格、條碼）要過濾；正文裡的數字保留
-- **中文標點維持全形**，不要被 NFKC 轉成半形
-- 原文本來就有的注音符號要正常顯示，不能變成 ■，也不能被重複標注
+**Page rules**
+- **One source page -> one output page**: the page's images are scaled proportionally and placed on top; the text, with zhuyin, is set below using the **full page width** (the original text-box width is not reused)
+- If it doesn't fit, shrink the images first (down to 1/3 of the page height) and only then continue on the next page; when the overflow is small, shrink further to 15% to pull it back onto the same page and avoid a page with just one or two lines
+- **Reading order** is by position (top to bottom, left to right), not the order recorded inside the PDF
+- **Spreads** (landscape pages with text on both halves):
+  - **A big image crossing the midline** (at least 10% of the page area) -> **do not split**: the whole image goes on top, then the left-half text, then the right-half text
+  - **No spread-wide image** -> split at the midline into a left and a right page, left first
+  - Text on only one side -> treat as a normal page, no split
+- **Vertical text**: single-column, vertically adjacent single-character blocks are merged into one line
+- **Fallback rule: keep regions we don't understand as they are.** A text region whose reading order can't be determined is **not extracted**; the whole region is kept as an image (no zhuyin, but no garbled output). Current criteria:
+  - **Rotated text**: the text direction isn't horizontal (PyMuPDF line dir is not (1, 0))
+  - **Arcs / scattered characters**: three or more horizontally adjacent small blocks of at most 2 characters
+  - **Multi-column vertical text**: two or more vertical columns whose centres are less than 3 characters apart and whose vertical ranges overlap
+  - A region already inside an image is kept with that image (the text is not deleted); otherwise it is cropped into an image of its own
+  - Two adjacent small blocks are still merged into one text line (not counted as not understood)
+- **Duplicate-text merging**: to make bold or shadow (or to overlay a zhuyin font layer), the source PDF draws the same text twice. Handling:
+  - on one page, lines with identical content and an offset of at most 4 pt keep only one copy
+  - two blocks whose text (punctuation removed) is identical or part of the other and whose positions overlap by more than 50% -> keep the longer text (usually the one with punctuation)
+  - within one block, a "one character per line" layer that together spells the other lines' text is dropped
+- **Bordered tables are kept as they are**: PyMuPDF's `find_tables()` finds tables with borders and at least 2 rows x 2 columns; the whole table region is kept as an image (the fallback rule applies) and the text inside is not extracted, so characters in a table get **no zhuyin**; everything outside the table is annotated as usual. **The table image stays in its original reading order**, arranged with the surrounding text by its original vertical position (illustrations still go at the top of the page). **A table image may only be enlarged proportionally (at most 1.5x) up to the page width and never distorted**; it is rendered at a higher resolution (up to 300 dpi, 1800 px wide) to avoid blur, and the vertical spacing is reduced. Tables without borders are not detected and not handled
+- **Isolated digits** at the top and bottom page edges (page numbers, prices, barcodes) are filtered out; digits in the body text stay
+- **Chinese punctuation stays full-width**; it must not be turned half-width by NFKC
+- Zhuyin symbols already in the source must display normally (not become ■) and must not be annotated again
 
-**注音的畫法**
-- 直式，放在每個字右邊；注音和下一個字之間要留足夠間距
-- 漢字用 Regular，注音用 Medium（從 variable font 固定出的靜態檔），**不要用 Thin**
-- **聲調位置依教育部《國語注音符號手冊》（2000 年版）**：
-  - 二、三、四聲：標在**最後一個注音符號的右上方**
-  - 一聲：不標
-  - 輕聲點：標在**整組注音的上方**
-  - 比例參考：漢字 30:30；直式注音整組 30（高）：15（寬）；單一符號約 9:9
-  - 以上來自二手資料整理，若取得手冊原文或課本照片，以原文為準
-  - 實作在 `StackedZhuyinPainter`：比例與位置都是類別常數；「聲調／輕聲點的垂直微調」（`TONE_RAISE`、`DOT_GLYPH_OFFSET`）依字型的字形位置而定
+**How zhuyin is drawn**
+- Vertical, to the right of each character; leave enough space between the zhuyin and the next character
+- Characters use Regular and zhuyin uses Medium (static files instanced from a variable font); **do not use Thin**
+- **Tone-mark positions follow the MOE 《國語注音符號手冊》 (2000 edition)**:
+  - tones 2, 3, 4: at the **upper right of the last zhuyin symbol**
+  - tone 1: not marked
+  - neutral-tone dot: above the **whole zhuyin group**
+  - proportions for reference: character 30:30; a vertical zhuyin group 30 (high) : 15 (wide); a single symbol about 9:9
+  - the above is compiled from secondary sources; if the handbook itself or textbook photos become available, they take precedence
+  - implemented in `StackedZhuyinPainter`: proportions and positions are class constants; the vertical fine-tuning of tone marks and the dot (`TONE_RAISE`, `DOT_GLYPH_OFFSET`) depends on where the font puts its glyphs
 
-## 支援範圍
+## Supported scope
 
-| 情況 | 行為 |
+| Case | Behaviour |
 |---|---|
-| 一般文字 PDF、兒童故事、繪本（含跨頁） | 支援 |
-| 掃描檔（沒有文字層） | 回傳錯誤：「這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔」。訊息下方放「希望支援掃描檔」按鈕，記錄點擊次數 |
-| 有框線的表格 | **保留原樣（當成圖片）**，沒有注音 |
-| 沒有框線的表格 | 不支援，正常輸出成文字即可，不寫特殊邏輯 |
-| 弧形、旋轉文字；多欄直排（例如封面作者名、QR 圖說） | **保留原樣（當成圖片）**，沒有注音，但不會亂碼 |
+| Ordinary text PDFs, children's stories, picture books (including spreads) | Supported |
+| Scanned files (no text layer) | Return an error: "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔" (This PDF has no recognisable text (it may be a scan or pure images); scanned files are not supported yet). Below the message is a "希望支援掃描檔" (I'd like scan support) button whose clicks are counted |
+| Bordered tables | **Kept as is (as an image)**, no zhuyin |
+| Tables without borders | Not supported; just output as ordinary text with no special logic |
+| Arcs, rotated text; multi-column vertical text (e.g. author names on covers, QR captions) | **Kept as is (as an image)**, no zhuyin, but no garbled output |
 
-## 上線前必須守住的底線（每一項完成都要回報）
+## Baselines to hold before launch (report each one when done)
 
-### 資安
-- API key、密碼不得出現在程式碼或 git 紀錄中，一律用環境變數或密鑰管理服務
-- 儲存空間不得公開
-- 上傳檔案要驗證真的是 PDF，惡意或損毀的檔案不能讓服務掛掉
+### Security
+- API keys and passwords must not appear in code or git history; always use environment variables or a secret manager
+- Storage must not be public
+- Uploaded files must be verified to really be PDFs, and malicious or corrupt files must not be able to crash the service
 
-### 成本控制
-- 檔案大小上限（例如 20 MB）、頁數上限（例如 30 頁）
-- 每個 IP 每日轉換次數上限
-- 雲端**預算警示**（例如每月超過 10 美元就通知）
+### Cost control
+- A file-size limit (e.g. 20 MB) and a page limit (e.g. 30 pages)
+- A per-IP daily conversion limit
+- A cloud **budget alert** (e.g. notify when a month exceeds 10 USD)
 
-### 隱私與著作權
-- 網站寫明：檔案只用於轉換、24 小時後自動刪除、不會用於其他用途
-- 使用條款：使用者須確認自己有權使用上傳的內容
-- **不保存、不公開、不分享**任何使用者轉換的內容；不做範例作品集、公開分享連結之類的功能
-- 網站上留**聯絡方式**，讓權利人可以要求處理
-- **宣傳素材只能用原創內容**（例如測試用的〈小熊的大雨傘〉），不能用任何有版權讀物的轉換結果
-- 服務**維持免費、不放廣告**。若要改變，先和作者討論（需先諮詢律師）
+### Privacy and copyright
+- The site states that files are used only for conversion, deleted automatically after 24 hours, and not used for anything else
+- Terms of use: users must confirm they have the right to use the content they upload
+- **Never store, publish or share** any user's converted content; no sample galleries, public share links or the like
+- Provide a **contact method** on the site so rights holders can request action
+- **Promotional material may use original content only** (e.g. the test story 〈小熊的大雨傘〉), never conversions of any copyrighted reading
+- The service **stays free with no ads**. Any change must be discussed with the author first (legal advice needed first)
 
-### 數據追蹤
+### Analytics
 
-MVP 不自己做後台，用現成工具，目標是**每月成本接近 0**：
+The MVP builds no back office of its own and uses ready-made tools, aiming at a **monthly cost close to 0**:
 
-| 數據 | 工具 | 費用 |
+| Data | Tool | Cost |
 |---|---|---|
-| 網站流量、不重複使用者、回訪率、漏斗 | **Umami Cloud 免費 Hobby 方案**（不用 cookie，內建漏斗與回訪分析） | 免費 |
-| 轉換成功／失敗、失敗原因、處理時間 | **Google Cloud Logging**：後端每次轉換寫一筆結構化日誌，用 log-based metrics 做成 Cloud Monitoring 儀表板 | 每專案每月前 50 GiB 免費 |
-| 出錯通知 | **Cloud Monitoring 警示**：服務錯誤、失敗率異常時寄信給作者 | 每個警示條件每月約 0.10 美元 |
+| Site traffic, unique users, return rate, funnel | **Umami Cloud free Hobby plan** (no cookies; built-in funnel and retention analysis) | Free |
+| Conversion success/failure, failure reasons, processing time | **Google Cloud Logging**: the backend writes one structured log entry per conversion; log-based metrics feed a Cloud Monitoring dashboard | First 50 GiB per project per month free |
+| Error notifications | **Cloud Monitoring alerts**: email the author on service errors or an abnormal failure rate | About 0.10 USD per alert condition per month |
 
-追蹤的事件（漏斗：造訪 → 上傳 → 成功 → 下載）：
+Events tracked (funnel: visit -> upload -> success -> download):
 
-| 事件 | 送到哪裡 | 內容 |
+| Event | Sent to | Content |
 |---|---|---|
-| 造訪頁面 | Umami | 自動 |
-| 開始上傳 | Umami 自訂事件 | 頁數區間（不送檔名） |
-| 轉換成功／失敗 | 後端日誌 + Umami 自訂事件 | 結果、失敗原因（掃描檔、加密、超過頁數等）、頁數、處理秒數 |
-| 點擊「希望支援掃描檔」 | Umami 自訂事件 | 無 |
-| 下載結果 | Umami 自訂事件 | 無 |
+| Page visit | Umami | automatic |
+| Upload started | Umami custom event | page-count range (no file name) |
+| Conversion success/failure | backend log + Umami custom event | result, failure reason (scan, encrypted, too many pages, ...), page count, seconds taken |
+| Click on "希望支援掃描檔" | Umami custom event | none |
+| Result downloaded | Umami custom event | none |
 
-原則：**不記錄檔案內容與檔名**，不收集個人資料。
+Principle: **never record file contents or file names**, and collect no personal data.
 
-## 網站上必須出現的說明
+## Text the website must show
 
-- 「破音字可能有少數錯誤，請家長或老師確認」
-- 輸出是重新排版的閱讀版，不是原版面
-- 目前不支援：掃描檔、沒有框線的表格
-- **表格會保留原樣，但表格裡的字不會加注音**
-- 檔案 24 小時後自動刪除
-- 使用者須對上傳內容的著作權負責
-- 原始碼連結（AGPL）
-- 聯絡方式
-- 意見回饋會收集使用者自己寫的內容與選填的聯絡方式（不含檔案與檔名）
+(The site itself is in Traditional Chinese; this lists what it must say.)
 
-## 測試
+- "Polyphonic characters may have a few errors; please have a parent or teacher check" (「破音字可能有少數錯誤，請家長或老師確認」)
+- The output is a re-laid-out reading edition, not the original layout
+- Not supported for now: scanned files, tables without borders
+- **Tables are kept as they are, but the characters in them get no zhuyin**
+- Files are deleted automatically after 24 hours
+- Users are responsible for the copyright of what they upload
+- A source-code link (AGPL)
+- A contact method
+- The feedback form collects what users write and an optional contact (never files or file names)
 
-**測試檔的分工**
-- `eval/`（**納入版本控制**，都是原創內容）：`02_story.pdf`、`03_long_article.pdf`、`04_worksheet.pdf`、`05_scanned.pdf`、`06_polyphone_test.pdf`、`06_polyphone_answer_key.csv`、`07_polyphone_holdout.pdf`、`07_polyphone_holdout_answer_key.csv`、`08_polyphone_dev2.pdf`、`08_polyphone_dev2_answer_key.csv`
-- `eval_private/`（**絕不 commit、不公開**，已在 `.gitignore`）：放**最終驗證集 09**（`09_polyphone_final.pdf`、`09_polyphone_final_answer_key.csv`），只留在作者本機，避免被公開後遭人針對它調整。資料夾不存在時，`--final` 會略過
-- `test_pdfs/`（**絕不 commit**，已在 `.gitignore`）：放有版權的讀物，目前只有 `01_storyhasdrawings.pdf`（衛福部繪本）。這個資料夾不存在或沒有檔案時，腳本會略過
-- `test_output/`：所有輸出，**絕不 commit**
+## Testing
 
-**測試腳本（放在 `scripts/`，在 repo 根目錄用 `.venv/bin/python scripts/...` 執行）**
+**Division of test files**
+- `eval/` (**under version control**, all original content): `02_story.pdf`, `03_long_article.pdf`, `04_worksheet.pdf`, `05_scanned.pdf`, `06_polyphone_test.pdf`, `06_polyphone_answer_key.csv`, `07_polyphone_holdout.pdf`, `07_polyphone_holdout_answer_key.csv`, `08_polyphone_dev2.pdf`, `08_polyphone_dev2_answer_key.csv`
+- `eval_private/` (**never commit, never publish**; already in `.gitignore`): holds the **final validation set 09** (`09_polyphone_final.pdf`, `09_polyphone_final_answer_key.csv`), kept only on the author's machine so nobody can tune against it once it is public. When the folder is missing, `--final` skips it
+- `test_pdfs/` (**never commit**; already in `.gitignore`): copyrighted readings, currently only `01_storyhasdrawings.pdf` (a picture book from Taiwan's Ministry of Health and Welfare). When the folder is missing or empty, the scripts skip it
+- `test_output/`: all output; **never commit**
 
-| 腳本 | 用途 |
+**Test scripts (in `scripts/`, run from the repo root with `.venv/bin/python scripts/...`)**
+
+| Script | Purpose |
 |---|---|
-| `scripts/run_quality_test.py` | 批次轉換 eval/ 與 test_pdfs/ 的所有 PDF；產生破音字報告、執行紀錄、06、07、08 的準確率與答錯清單（含粗分類，`test_output/accuracy_errors_07.csv` 等）、掃描檔與 04 的特殊情況摘要（`test_output/summary.md`）。`--only 檔名 --pages "1-3, 10"` 只轉指定檔案與頁數；`--final` 才會量最終驗證集 09（只量一次） |
-| `scripts/report_layout.py [檔名]` | 列出每個來源頁被判成一般頁／跨頁不切／跨頁切開、各輸出幾頁，以及被當成圖片保留的保底區域與有框線的表格；01 另檢查閱讀順序 |
-| `scripts/make_font_size_samples.py` | 用 02 第一頁，以內文 18、20、22 pt 各產生一份 PDF，放 `test_output/font_size_samples/` |
-| `scripts/show_feedback.py` | 把本機收到的使用者回饋整理成好讀的清單 |
+| `scripts/run_quality_test.py` | Batch-converts every PDF in eval/ and test_pdfs/; produces the polyphone report, the run record, the 06, 07 and 08 accuracy and wrong-answer lists (with a rough classification, e.g. `test_output/accuracy_errors_07.csv`), and a summary of the scanned-file and 04 special cases (`test_output/summary.md`). `--only name --pages "1-3, 10"` converts only the given file and pages; `--final` is the only way to measure the final validation set 09 (once only) |
+| `scripts/report_layout.py [name]` | Lists how each source page was classified (normal / spread unsplit / spread split), how many output pages each produced, and the fallback regions and bordered tables kept as images; for 01 it also checks the reading order |
+| `scripts/make_font_size_samples.py` | Uses the first page of 02 to make one PDF each at body sizes 18, 20 and 22 pt, in `test_output/font_size_samples/` |
+| `scripts/show_feedback.py` | Shows user feedback received locally as a readable list |
 
-（比較「教育部辭典 vs 現行流程」、「OpenCC vs 整句轉換」的實驗腳本已刪除；結論與數字記錄在本文件的「準確率紀錄」。）
+(The experiment scripts comparing "MOE dictionary vs the current pipeline" and "OpenCC vs whole-sentence conversion" were deleted; their conclusions and numbers are recorded in the "Accuracy record" above.)
 
-**06、07、08、09 的使用規則**
-- **06、07、08 都是開發集**：可以拿來找問題、設計規則、加詞（但規則要是一般性的，不要只對單一句子有效）
-- **09 是最終驗證集**：上線前才用，**只量一次**（`run_quality_test.py --final`），**對外的準確率以 09 為準**。在那之前不可以看 09 的內容或錯誤，不可以針對它加任何規則或詞；**不要拿 09 比較兩種設定哪個比較好**（比較要用 06、07、08；選定設定之後再量一次 09）
-- 若 09 的結果顯示一般性的問題，先告訴作者，由作者決定；不要為了拉高 09 的分數再回頭調規則（調了就不再是驗證集）
-- 答案表欄位：句號、句子、詞、目標字、正確讀音、可接受讀音（07 起）、備註。系統的讀音符合「正確讀音」或「可接受讀音」任一個就算對；06 的備註寫「讀ㄏㄜˊ亦可接受」也算
-- 詞欄位後面的括號是註記：「數數（第二字）」指第二個「數」，「垃圾（垃）」指目標字是「垃」
-- 驗證句（例如作者提供的「得」、「地」、「一」「不」句子組）只用來確認規則有生效，**不拿來調規則**
+**Rules for using 06, 07, 08 and 09**
+- **06, 07 and 08 are dev sets**: use them to find problems, design rules and add words (but rules must be general, not valid only for one sentence)
+- **09 is the final validation set**: use it only just before launch, **measure once** (`run_quality_test.py --final`); **the public accuracy figure is 09's**. Until then, never look at 09's contents or errors, and never add any rule or word for it; **never use 09 to compare two settings** (compare on 06, 07 and 08; measure 09 once after a setting is chosen)
+- If 09's result shows a general problem, tell the author first and let the author decide; never go back and tune rules to raise 09's score (once tuned, it is no longer a validation set)
+- Answer-key columns: 句號 (sentence no.), 句子 (sentence), 詞 (word), 目標字 (target character), 正確讀音 (correct reading), 可接受讀音 (acceptable readings, from 07 on), 備註 (note). A system reading that matches either the correct reading or an acceptable reading counts as correct; a 06 note saying "讀ㄏㄜˊ亦可接受" (ㄏㄜˊ is also acceptable) counts too
+- A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
+- Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**單元測試**（`tests/`，在 repo 根目錄執行 `.venv/bin/python -m pytest`）：`test_pipeline.py`、`test_page_selection.py`（頁數選擇、重複文字、有框線表格）、`test_de_rules.py`（得、地、差）、`test_api.py`（FastAPI：成功流程、各錯誤碼、次數限制、逾時、子行程當機）。
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
-**規則**：每次改注音判斷或排版，都要重跑 `run_quality_test.py` 並回報 06、07、08 準確率是否退步。
+**Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 
-## MVP 範圍
+## MVP scope
 
-做：
-- 上傳 PDF → 轉換 → 下載注音版 PDF
-- **選擇要轉換的頁數**（`convert_pdf(..., pages=)`，邏輯在 `zhuyin/page_selection.py`）：
-  - 輸入格式「1-5, 8, 10-12」，允許空白；全形數字、逗號、連字號也接受（頓號、分號視為逗號）
-  - 頁碼指原 PDF 的頁碼；輸出依原書頁序，不管輸入順序（「8, 1-3」輸出 1、2、3、8）；重複的頁碼只算一次
-  - 沒有指定：原 PDF 在 30 頁以內就全部轉換；超過 30 頁回傳錯誤，提示使用者選擇頁數
-  - **30 頁上限算的是「選到的頁數」**，不是原 PDF 的總頁數
-  - 錯誤訊息（可直接顯示給使用者）：頁碼超出範圍、格式看不懂、範圍顛倒（5-3）、頁碼要從 1 開始、選到超過 30 頁、沒指定且超過 30 頁
-  - 選到的頁若是跨頁的一部分，照該頁原本的跨頁規則處理
-- 單一頁面的前端（上傳、進度、下載、各項說明）
-- **意見回饋**：頁面右下角固定一個「意見回饋」按鈕，點開是貼著按鈕的小面板（非彈跳視窗，不擋頁面）。類型：注音有錯／遇到問題／想要的功能／其他；「注音有錯」要填字詞（可貼一小段句子）和選填的正確讀音（注音、拼音或「第三聲」都可以），補充說明選填；其他類型內容 5–2000 字；選填聯絡方式；可勾選附上錯誤代碼、請求編號與瀏覽器資訊。**不做截圖**（避免收到上傳內容、隱私與儲存問題）。每次轉換都有 8 字元隨機的請求編號（回應與日誌都有），使用者回報時附上，就能在日誌找到那次轉換。「注音有錯」的回饋是已標註好的測試案例，可整理進開發集。`POST /api/feedback`，每筆存成一行 JSON（本機 `feedback/feedback.jsonl`，不能 commit；上雲後同時寫進結構化日誌，由 Cloud Logging 收集）。**不收檔案、檔名、IP**；有蜜罐欄位、長度上限、每 IP 每日次數限制。回饋內容與聯絡方式屬於個人資料，隱私說明必須寫明
-- 上面所有的底線
+In scope:
+- Upload a PDF -> convert -> download the zhuyin PDF
+- **Choosing which pages to convert** (`convert_pdf(..., pages=)`; logic in `zhuyin/page_selection.py`):
+  - input format "1-5, 8, 10-12", spaces allowed; full-width digits, commas and hyphens are accepted too (enumeration commas and semicolons count as commas)
+  - page numbers refer to the original PDF; output follows the original page order regardless of input order ("8, 1-3" outputs 1, 2, 3, 8); a repeated page counts once
+  - nothing specified: convert everything if the PDF has at most 30 pages; over 30 pages, return an error asking the user to choose pages
+  - **the 30-page limit counts the selected pages**, not the total pages of the original PDF
+  - error messages (shown directly to the user): page out of range, unreadable format, reversed range (5-3), page numbers start at 1, more than 30 pages selected, nothing specified and over 30 pages
+  - a selected page that is part of a spread follows that page's normal spread rules
+- A single-page front end (upload, progress, download, all the notices)
+- **Feedback**: a fixed "意見回饋" (Feedback) button at the bottom-right of the page that opens a small panel attached to the button (not a modal, does not block the page). Kinds: wrong zhuyin / problem / feature request / other. For "wrong zhuyin" the user fills in the word (a short sentence may be pasted) and optionally the correct reading (zhuyin, pinyin or "第三聲" all work), with optional extra detail; other kinds need 5-2000 characters; optional contact; the user may tick to attach the error code, request ID and browser info. **No screenshots** (to avoid receiving uploaded content, and for privacy and storage reasons). Every conversion has an 8-character random request ID (in the response and the logs); a user who attaches it lets us find that conversion in the logs. A "wrong zhuyin" report is an already-labelled test case that can be folded into the dev sets. `POST /api/feedback`; every entry is stored as one JSON line (locally `feedback/feedback.jsonl`, never committed; in the cloud it is also written to the structured log and collected by Cloud Logging). **No files, file names or IPs are collected**; there is a honeypot field, length limits and a per-IP daily limit. Feedback text and contact details are personal data, and the privacy notice must say so
+- All the baselines above
 
-不做（等有使用者需求再說）：
-- 帳號、登入、付費、廣告
-- 批次轉換、線上編輯注音、拼音輸出
-- 掃描檔 OCR、表格支援
-- 在原 PDF 上保留原版面加注音
+Out of scope (until users ask):
+- Accounts, login, payment, ads
+- Batch conversion, online editing of zhuyin, pinyin output
+- OCR for scanned files, table support
+- Keeping the original layout and adding zhuyin on the original PDF

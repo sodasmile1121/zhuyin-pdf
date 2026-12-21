@@ -1,17 +1,17 @@
-"""每個 IP 每日轉換次數限制 + 全站每日上限。
-第 1 階段：記憶體版（只在單一行程內有效，僅供本機開發與測試）。
-第 4 階段會換成 Firestore（介面不變）；計數的鍵是「HMAC(密鑰, 日期|IP)」，不存明文 IP。"""
+"""Per-IP daily conversion limit plus a site-wide daily cap.
+Phase 1: in-memory version (valid within a single process only; for local development and tests).
+Phase 4 swaps in Firestore (same interface); the counter key is HMAC(secret, date|IP), so no plaintext IP is stored."""
 import hashlib
 import hmac
 import threading
 from datetime import datetime, timedelta, timezone
 
-TAIPEI = timezone(timedelta(hours=8))   # 臺灣沒有日光節約時間
+TAIPEI = timezone(timedelta(hours=8))   # Taiwan has no daylight saving time
 
 
 class RateLimited(Exception):
     def __init__(self, scope: str, resets_at: datetime):
-        self.scope = scope            # "ip" 或 "global"
+        self.scope = scope            # "ip" or "global"
         self.resets_at = resets_at
 
 
@@ -30,12 +30,12 @@ class InMemoryLimiter:
         return hmac.new(self.secret, f"{day}|{ip}".encode(), hashlib.sha256).hexdigest()[:32]
 
     def consume(self, ip: str) -> None:
-        """扣一次額度；超過就丟出 RateLimited。"""
+        """Spend one unit of quota; raise RateLimited when over the limit."""
         if not self.per_ip and not self.global_limit:
             return
         day, resets_at = _today()
         with self._lock:
-            for k in [k for k in self._counts if not k.startswith(day)]:     # 清掉昨天以前的
+            for k in [k for k in self._counts if not k.startswith(day)]:     # drop entries from earlier days
                 del self._counts[k]
             gk, ik = f"{day}:global", f"{day}:{self._key(ip, day)}"
             if self.global_limit and self._counts.get(gk, 0) >= self.global_limit:

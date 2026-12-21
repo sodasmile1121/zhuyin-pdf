@@ -1,13 +1,13 @@
-"""助詞「地」「得」的讀音規則（保守版：寧可漏判，不可誤判）。
+"""Reading rules for the particles "地" and "得" (conservative: better to miss than to misjudge).
 
-讀音格式沿用 pypinyin：輕聲寫在後面（ㄉㄜ˙）。兩條規則都只在 pypinyin 目前給的讀音符合預期時才覆蓋。
-詞表依一般中文知識整理，**不是從 06、07 測試句挑的**；要擴充直接加。
+Reading format follows pypinyin: the neutral tone is written after the symbols (ㄉㄜ˙). Both rules only override when the reading pypinyin currently gives is the expected one.
+The word lists are compiled from general knowledge of Chinese, **not picked from the 06/07 test sentences**; extend them freely.
 """
 from typing import List
 
-# ============ 「地」：˙ㄉㄜ ============
-# 規則 A：疊字（AA、AABB、ABAB）＋地；後接 圖、球、區、方、震、理、址、位、板、毯、點、帶 時不套用（地方、地球…）
-# 規則 B：常見形容詞／副詞（下表）＋地＋常見動詞 → ˙ㄉㄜ
+# ============ "地": ˙ㄉㄜ ============
+# Rule A: reduplication (AA, AABB, ABAB) + 地; not applied when followed by 圖、球、區、方、震、理、址、位、板、毯、點、帶 (地方, 地球, ...)
+# Rule B: common adjective/adverb (table below) + 地 + common verb -> ˙ㄉㄜ
 DE_BLOCK_NEXT = set("圖球區方震理址位板毯點帶")
 DE_VERBS = set("說走跑笑問看哭叫喊跳飛爬坐站停關開回吃喝想唱寫讀拿抱推拉點望聽摸找趕送跟追"
                "講答罵唸念玩睡躺游划衝跨踢丟扔抓握敲打做買賣搬提扛背帶穿洗擦掃煮燒切剪拍接等住活"
@@ -48,23 +48,24 @@ def apply_de_particle(page: str, chars_zy: List[str]) -> None:
             chars_zy[i] = "ㄉㄜ˙"
 
 
-# ============ 「得」 ============
-# 規則 1：動詞或形容詞＋得＋程度或結果（畫得很漂亮、跑得比我快）→ ˙ㄉㄜ
-# 規則 2：動詞＋得＋下／完／動／起／了（可能補語：吃得完、搬得動、放得下）→ ˙ㄉㄜ
-# 規則 3：人稱代名詞或「還、就、總、都、也、非」＋得＋動詞（我們得回家、非得你來）→ ㄉㄟˇ
-# 固定詞不動：得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得（pypinyin 本來就給輕聲或另有讀音）
+# ============ "得" ============
+# Rule 1: verb or adjective + 得 + degree or result (畫得很漂亮, 跑得比我快) -> ˙ㄉㄜ
+# Rule 2: verb + 得 + 下/完/動/起/了 (potential complement: 吃得完, 搬得動, 放得下) -> ˙ㄉㄜ
+# Rule 3: personal pronoun or 還/就/總/都/也/非 + 得 + verb (我們得回家, 非得你來) -> ㄉㄟˇ
+# Fixed words left alone: 得到, 得了, 得意, 覺得, 記得, 值得, 曉得, 懂得, 捨得, 顯得, 免得 (pypinyin already gives a neutral tone or another reading)
 FIXED_DE_WORDS = ("得到", "得了", "得意", "覺得", "記得", "值得", "曉得", "懂得", "捨得", "顯得", "免得")
 DE_VERB_CHARS = set("吃喝玩睡跑走跳飛爬坐站躺看聽說講唱讀寫畫做買賣拿放搬提抱推拉扛背帶用穿戴洗擦掃煮燒切剪拍打敲踢丟扔接找"
                     "等住活賺花存借送寄交問答想念學教練考算數跟追趕游划騎開關進出回去來哭笑叫喊罵吵鬧忙病疼餓渴累蓋裝收修拆"
                     "挖種澆摘撿掉擠擋遮藏躲追逃游")
 DE_ADJ_CHARS = set("高矮胖瘦快慢大小長短多少好壞美醜新舊冷熱乾亮暗遠近早晚輕重深淺粗細厚薄寬窄強弱笨穩準")
 DE_ADJ_WORDS = {w for w in DE_ADV_ADJ if len(w) == 2}
-DE_DEGREE_START = set("很好太真比更最極多夠蠻挺不還直滿特非十相那這")      # 程度、比較、結果的開頭
-DE_POSSIBLE_NEXT = set("下完動起了")                                         # 可能補語
+DE_DEGREE_START = set("很好太真比更最極多夠蠻挺不還直滿特非十相那這")      # beginnings of degree, comparison and result phrases
+DE_POSSIBLE_NEXT = set("下完動起了")                                         # potential complement
+
 DE_PRONOUN = set("我你他她它牠妳咱誰")
 DE_ADVERB_BEFORE = set("還就總都也非")
-DE_TIME_ADV = set("今明昨天晚上早現在馬先再真還就總都也非才又常最")           # 代名詞與「得」之間可以夾的時間／副詞
-DE_AFTER_DEI = DE_VERB_CHARS | set("早快趕先再多少把馬立盡好")                # 「得」後面接的動詞或副詞
+DE_TIME_ADV = set("今明昨天晚上早現在馬先再真還就總都也非才又常最")           # time words / adverbs allowed between a pronoun and 得
+DE_AFTER_DEI = DE_VERB_CHARS | set("早快趕先再多少把馬立盡好")                # verbs or adverbs that follow 得
 
 
 def _is_fixed_de(page: str, i: int) -> bool:
@@ -76,20 +77,20 @@ def apply_de_complement(page: str, chars_zy: List[str]) -> None:
     for i, c in enumerate(page):
         if c != "得" or chars_zy[i] != "ㄉㄜˊ" or i == 0 or i + 1 >= n:
             continue
-        # 例外：「得了」在「動詞＋得＋了」時是可能補語，所以固定詞檢查只擋非動詞開頭的情況
+        # Exception: in "verb + 得 + 了", 得了 is a potential complement, so the fixed-word check only blocks cases not preceded by a verb
         prev, nxt = page[i - 1], page[i + 1]
         prev2 = page[i - 2:i]
         if _is_fixed_de(page, i) and not (nxt == "了" and prev in DE_VERB_CHARS):
             continue
-        # 規則 2：可能補語
+        # Rule 2: potential complement
         if prev in DE_VERB_CHARS and nxt in DE_POSSIBLE_NEXT:
             chars_zy[i] = "ㄉㄜ˙"
             continue
-        # 規則 1：程度或結果補語
+        # Rule 1: degree or result complement
         if (prev in DE_VERB_CHARS or prev in DE_ADJ_CHARS or prev2 in DE_ADJ_WORDS) and nxt in DE_DEGREE_START:
             chars_zy[i] = "ㄉㄜ˙"
             continue
-        # 規則 3：必須（ㄉㄟˇ）
+        # Rule 3: "must" (ㄉㄟˇ)
         if prev == "非" or (prev in DE_ADVERB_BEFORE and nxt in DE_AFTER_DEI):
             chars_zy[i] = "ㄉㄟˇ"
             continue

@@ -1,16 +1,16 @@
-"""「一」「不」變調。以規則一律處理，取代 pypinyin 只對詞庫內詞語變調的做法。
+"""Tone sandhi for "一" and "不". Handled uniformly by rules, replacing pypinyin's approach of only changing tones for words in its dictionary.
 
-讀音格式沿用 pypinyin：輕聲寫在後面（ㄅㄨ˙、ㄧ˙）。
-「後面那個字是幾聲」一律用它的本調（輕聲字取其第一個非輕聲讀音）。
+Reading format follows pypinyin: the neutral tone is written after the symbols (ㄅㄨ˙, ㄧ˙).
+The tone of the following character is always its base tone (for a neutral-tone character, its first non-neutral reading).
 """
 from typing import List, Optional
 from pypinyin import pinyin, Style
 
-# 「一」維持本調 ㄧ
-YI_KEEP_AFTER = ("第", "統", "唯", "萬", "十", "之", "專", "單", "劃", "星期", "週", "周", "禮拜")  # 詞尾／序數／星期
-YI_KEEP_BEFORE_WORDS = ("一月", "一號", "一樓", "一年級")                                         # 序數／日期
-DIGITS = set("零〇二三四五六七八九")                                                           # 逐字唸的數字
-# 「看一看」類重疊動詞要排除的量詞（一個一個、一天一天 的「一」仍依規則變調）
+# "一" keeps its base tone ㄧ
+YI_KEEP_AFTER = ("第", "統", "唯", "萬", "十", "之", "專", "單", "劃", "星期", "週", "周", "禮拜")  # word endings / ordinals / weekdays
+YI_KEEP_BEFORE_WORDS = ("一月", "一號", "一樓", "一年級")                                         # ordinals / dates
+DIGITS = set("零〇二三四五六七八九")                                                           # digits read one by one
+# Measure words excluded from "看一看"-style reduplicated verbs (the 一 in 一個一個, 一天一天 still changes tone by the normal rule)
 MEASURE_WORDS = set("個天年次件條本張隻位片塊顆杯份句步口頁面場回遍趟點些群堆批對雙")
 
 _base_tone_cache = {}
@@ -23,7 +23,7 @@ def _tone_of(zy: str) -> int:
 
 
 def base_tone(ch: str) -> Optional[int]:
-    """單字的本調（1~4）；取不到回傳 None。"""
+    """Base tone (1-4) of a single character; None if unavailable."""
     if ch in _base_tone_cache:
         return _base_tone_cache[ch]
     t = None
@@ -45,7 +45,7 @@ def _is_cjk(c: str) -> bool:
 
 
 def apply_yi_bu(page: str, chars_zy: List[str]) -> None:
-    """就地把 page 中每個「一」「不」標成規則變調。chars_zy 與 page 等長。"""
+    """Mark every "一" and "不" in page with its rule-based tone, in place. chars_zy has the same length as page."""
     n = len(page)
     for i, c in enumerate(page):
         if c not in "一不" or not chars_zy[i]:
@@ -70,7 +70,7 @@ def apply_yi_bu(page: str, chars_zy: List[str]) -> None:
         ordinal = any(page[i:i + len(w)] == w for w in YI_KEEP_BEFORE_WORDS)
         digits = nxt in DIGITS or prev in DIGITS
         if tail or ordinal or digits or not nxt or not _is_cjk(nxt):
-            chars_zy[i] = "ㄧ"                                          # 本調（詞尾、序數、逐字數字、單獨）
+            chars_zy[i] = "ㄧ"                                          # base tone (word ending, ordinal, digit by digit, standalone)
         elif prev and prev == nxt and _is_cjk(prev) and prev not in MEASURE_WORDS:
             chars_zy[i] = "ㄧ˙"                                         # 看一看、想一想
         elif nxt_tone == 4:

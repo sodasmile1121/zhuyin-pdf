@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""本機品質評估腳本。
+"""Local quality-evaluation script.
 
-用法（在 repo 根目錄）：
+Usage (from the repo root):
     .venv/bin/python scripts/run_quality_test.py
 
-輸入：eval/（原創測試集，納入版本控制：02~06 與 06_polyphone_answer_key.csv）
-      與 test_pdfs/（有版權的讀物，絕不 commit：01）。test_pdfs/ 不存在或沒有檔案時就略過。
-輸出（全在 test_output/）：
-    <原檔名>.pdf              加注音版本
-    polyphone_report.csv      破音字報告
-    run_summary.csv           每份 PDF 的執行紀錄
-    accuracy_errors.csv       06 答錯清單
-    summary.md                人看的摘要（含準確率、特殊情況）
+Input: eval/ (original test sets, under version control: 02-08 and the answer keys)
+       and test_pdfs/ (copyrighted readings, never committed: 01). Skipped when test_pdfs/ is missing or empty.
+Output (all in test_output/):
+    <original name>.pdf       the zhuyin version
+    polyphone_report.csv      polyphone report
+    run_summary.csv           run record for each PDF
+    accuracy_errors_NN.csv    wrong answers per dataset
+    summary.md                human-readable summary (accuracy, special cases)
 """
 import csv
 import json
@@ -36,13 +36,13 @@ from zhuyin.pdf_service import extract_text_from_pdf, clean_text  # noqa: E402
 
 EVAL_DIR = ROOT / "eval"
 TEST_DIR = ROOT / "test_pdfs"
-PRIVATE_DIR = ROOT / "eval_private"   # 最終驗證集（09）放這裡：不進 git，也不公開
+PRIVATE_DIR = ROOT / "eval_private"   # The final validation set (09) lives here: not in git, not public
 OUT_DIR = ROOT / "test_output"
 ANSWER_KEY_CANDIDATES = [EVAL_DIR / "06_polyphone_answer_key.csv"]
 
 
 def all_pdfs():
-    """eval/ 與 test_pdfs/ 裡所有 PDF，依檔名排序（test_pdfs/ 不存在就略過）。"""
+    """All PDFs in eval/ and test_pdfs/, sorted by name (test_pdfs/ is skipped if missing)."""
     return sorted([p for d in (EVAL_DIR, PRIVATE_DIR, TEST_DIR) if d.is_dir() for p in d.glob("*.pdf")],
                   key=lambda p: p.name)
 
@@ -61,14 +61,14 @@ def is_cjk(ch):
 
 
 def norm_zy(s):
-    """pypinyin 輕聲寫成 ㄌㄜ˙，答案表寫成 ˙ㄌㄜ；統一成 ˙ 在前。"""
+    """pypinyin writes the neutral tone as ㄌㄜ˙ while the answer keys write ˙ㄌㄜ; normalise to the dot first."""
     s = s.strip()
     if s.endswith("˙"):
         s = "˙" + s[:-1]
     return s
 
 
-# ---------- 1 + 3：批次轉換與執行紀錄 ----------
+# ---------- 1 + 3: batch conversion and run records ----------
 def convert(pdf_path: Path, pages=None):
     rec = {"file": pdf_path.name, "success": False, "reason": "", "pages": 0,
            "total_sec": 0.0, "sec_per_page": 0.0, "output": ""}
@@ -89,14 +89,14 @@ def convert(pdf_path: Path, pages=None):
     start = time.perf_counter()
     log = io.StringIO()
     try:
-        # 與 worker.run_translation_pipeline 相同
+        # same as worker.run_translation_pipeline
         with redirect_stdout(log):
             convert_pdf(str(pdf_path), str(out_path), pages=pages)
         rec["total_sec"] = time.perf_counter() - start
         rec["sec_per_page"] = rec["total_sec"] / max(rec["pages"], 1)
         if not out_path.exists():
-            rec["reason"] = ("worker 回報 success 但沒有產生輸出檔（生成器遇到空內容直接 return，"
-                             "log: " + log.getvalue().strip().replace("\n", " ") + "）")
+            rec["reason"] = ("worker reported success but produced no output file (the generator returned early on empty content, "
+                             "log: " + log.getvalue().strip().replace("\n", " ") + ")")
         else:
             rec["success"] = True
             rec["output"] = str(out_path.relative_to(ROOT))
@@ -108,10 +108,10 @@ def convert(pdf_path: Path, pages=None):
     return rec
 
 
-# ---------- 2：破音字報告 ----------
+# ---------- 2: polyphone report ----------
 def polyphone_rows(pdf_path: Path):
-    """用 pypinyin(heteronym=True) 判斷破音字：該字有 2 種以上讀音即列出。
-    系統選的讀音取自 worker 的 get_pinyin（與輸出 PDF 完全一致）。"""
+    """Detect polyphones with pypinyin(heteronym=True): list a character if it has two or more readings.
+    The reading the system chose comes from the worker's get_pinyin (identical to the output PDF)."""
     pages = extract_text_from_pdf(str(pdf_path))
     zy_pages = get_pinyin(pages)
     rows = []
@@ -128,29 +128,29 @@ def polyphone_rows(pdf_path: Path):
     return rows
 
 
-# ---------- 4：準確率 ----------
-# 準確率資料集：06、07、08 都是開發集（可以拿來找問題、設計規則）；09 是最終驗證集（只量一次，不可針對它加規則）
+# ---------- 4: accuracy ----------
+# Accuracy datasets: 06, 07, 08 are dev sets (usable to find problems and design rules); 09 is the final validation set (measure once, never add rules for it)
 DATASETS = [
-    ("06 開發集", "06_polyphone_test.pdf", "06_polyphone_answer_key.csv"),
-    ("07 開發集", "07_polyphone_holdout.pdf", "07_polyphone_holdout_answer_key.csv"),
-    ("08 開發集", "08_polyphone_dev2.pdf", "08_polyphone_dev2_answer_key.csv"),
+    ("06 dev set", "06_polyphone_test.pdf", "06_polyphone_answer_key.csv"),
+    ("07 dev set", "07_polyphone_holdout.pdf", "07_polyphone_holdout_answer_key.csv"),
+    ("08 dev set", "08_polyphone_dev2.pdf", "08_polyphone_dev2_answer_key.csv"),
 ]
-# 09 是最終驗證集：只量一次，所以不放在預設清單裡，要加 --final 才會量
-FINAL_DATASET = ("09 最終驗證集", "09_polyphone_final.pdf", "09_polyphone_final_answer_key.csv")
+# 09 is the final validation set: measured only once, so it is not in the default list; it runs only with --final
+FINAL_DATASET = ("09 final set", "09_polyphone_final.pdf", "09_polyphone_final_answer_key.csv")
 
 
 def load_key(name="06_polyphone_answer_key.csv"):
     p = next((d / name for d in (EVAL_DIR, PRIVATE_DIR) if (d / name).exists()), EVAL_DIR / name)
     if not p.exists():
-        raise FileNotFoundError(f"找不到 {name}")
+        raise FileNotFoundError(f"{name} not found")
     with open(p, encoding="utf-8-sig", newline="") as f:
         return p, list(csv.DictReader(f))
 
 
 def locate_target(sentence, word, target, label):
-    """回傳目標字在 sentence 中的 index。處理「數數（第一字）」這類標註。"""
+    """Return the index of the target character in the sentence. Handles notes such as "數數（第一字）"."""
     nth = 0
-    m = re.match(r"^(.*?)（(.*?)）$", word)          # 詞後面的括號註記，例如「數數（第二字）」「垃圾（垃）」
+    m = re.match(r"^(.*?)（(.*?)）$", word)          # bracketed note after the word, e.g. "數數（第二字）" or "垃圾（垃）"
     if m:
         word = m.group(1)
         mm = re.match(r"第(.)字", m.group(2))
@@ -175,26 +175,26 @@ def accuracy(pdf_path: Path, key_name: str = "06_polyphone_answer_key.csv"):
 
     correct, wrong, unmatched, detail = 0, [], [], []
     for row in key:
-        sent = clean_text(row["句子"])  # 與 worker 相同的正規化（保留全形標點）
+        sent = clean_text(row["句子"])  # same normalisation as the worker (keeps full-width punctuation)
         s_at = flat_text.find(sent)
         if s_at < 0:
-            unmatched.append((row, "句子在 PDF 文字中找不到"))
+            unmatched.append((row, "sentence not found in the PDF text"))
             continue
         t_at = locate_target(sent, row["詞"], row["目標字"], row)
         if t_at is None:
-            unmatched.append((row, "詞/目標字在句子中找不到"))
+            unmatched.append((row, "word/target character not found in the sentence"))
             continue
         item = flat_items[s_at + t_at]
         if item["char"] != row["目標字"]:
-            unmatched.append((row, f"對位錯誤：取到「{item['char']}」"))
+            unmatched.append((row, f"alignment error: got '{item['char']}'"))
             continue
         got = norm_zy(item["zy"])
         accepted = {norm_zy(row["正確讀音"])}
-        for alt in re.split(r"[、,，;；/\s]+", row.get("可接受讀音", "") or ""):   # 07 起新增的「可接受讀音」欄
+        for alt in re.split(r"[、,，;；/\s]+", row.get("可接受讀音", "") or ""):   # the "acceptable readings" column added from 07 on
             if alt:
                 accepted.add(norm_zy(alt))
         if "亦可接受" in row["備註"]:
-            # 備註例：「臺灣教科書慣用ㄏㄢˋ；讀ㄏㄜˊ亦可接受」→ 取「讀…亦可接受」之間的注音
+            # Note example: "臺灣教科書慣用ㄏㄢˋ；讀ㄏㄜˊ亦可接受" -> take the zhuyin between "讀" and "亦可接受"
             m = re.search(r"讀([ㄅ-ㄩ˙ˊˇˋ]+)亦可接受", row["備註"])
             if m:
                 accepted.add(norm_zy(m.group(1)))
@@ -207,27 +207,27 @@ def accuracy(pdf_path: Path, key_name: str = "06_polyphone_answer_key.csv"):
 
 
 def classify_error(target, note):
-    """把答錯的字粗分成：助詞（得、地）／變調（一、不）／臺灣讀音／其他。其他再人工細看。"""
+    """Roughly classify wrong answers: particle (得, 地) / tone sandhi (一, 不) / Taiwan reading / other. Review "other" by hand."""
     if target in "得地":
-        return "助詞（得、地）"
+        return "particle (得, 地)"
     if target in "一不":
-        return "變調"
+        return "tone sandhi"
     if "臺灣" in note:
-        return "臺灣讀音"
-    return "其他"
+        return "Taiwan reading"
+    return "other"
 
 
-# ---------- 5：特殊情況 ----------
+# ---------- 5: special cases ----------
 def check_scanned(rec):
     pdf = find_pdf("05_scanned.pdf")
     if not pdf:
-        return "（找不到 05_scanned.pdf）"
+        return "(05_scanned.pdf not found)"
     with fitz.open(pdf) as d:
         chars = sum(len(p.get_text().strip()) for p in d)
         imgs = sum(len(p.get_images()) for p in d)
-    lines = [f"- 輸入：{rec['pages']} 頁，文字層字元數 = {chars}，圖片數 = {imgs}",
-             f"- 轉換結果 success={rec['success']}，輸出檔存在={bool(rec['output'])}",
-             f"- 訊息/原因：{rec['reason'] or '（無）'}"]
+    lines = [f"- Input: {rec['pages']} pages, text-layer characters = {chars}, images = {imgs}",
+             f"- Conversion result success={rec['success']}, output file exists={bool(rec['output'])}",
+             f"- Message/reason: {rec['reason'] or '(none)'}"]
     return "\n".join(lines)
 
 
@@ -235,16 +235,16 @@ def check_worksheet():
     pdf = find_pdf("04_worksheet.pdf")
     out = OUT_DIR / "04_worksheet.pdf"
     if not pdf:
-        return "（找不到 04_worksheet.pdf）"
+        return "(04_worksheet.pdf not found)"
     pages = extract_text_from_pdf(str(pdf))
     in_text = "".join(pages)
     in_bpmf = BOPOMOFO_RE.findall(in_text)
-    lines = [f"- 輸入文字層：共 {len(in_text)} 字元，其中注音符號/聲調 {len(in_bpmf)} 個"]
-    # 找出「漢字+注音」樣式
+    lines = [f"- Input text layer: {len(in_text)} characters, of which {len(in_bpmf)} are zhuyin symbols/tone marks"]
+    # find the "character + zhuyin" pattern
     ex = re.findall(r"[一-鿿][㄀-ㄯˇˊˋ˙]+", in_text)[:8]
-    lines.append(f"- 輸入中「漢字緊接注音」的例子：{ex}")
+    lines.append(f"- Examples of a character immediately followed by zhuyin in the input: {ex}")
     if not out.exists():
-        lines.append("- 輸出檔不存在，無法檢查")
+        lines.append("- Output file does not exist; cannot check")
         return "\n".join(lines)
     with fitz.open(out) as d:
         out_text = "".join(p.get_text() for p in d)
@@ -256,18 +256,18 @@ def check_worksheet():
                     for s in l["spans"]:
                         if re.search(r"[ㄅ-ㄩ]", s["text"]):
                             fonts[s["font"]] = fonts.get(s["font"], 0) + 1
-    lines.append(f"- 輸出文字層中的注音符號/聲調 {len(out_bpmf)} 個（輸入 {len(in_bpmf)} 個；"
-                 f"差額 = 系統新加的注音）")
-    lines.append(f"- 含注音符號的文字 span 所用字型：{fonts or '無'}")
-    # 原有注音是否被當成一般字處理
+    lines.append(f"- Zhuyin symbols/tone marks in the output text layer: {len(out_bpmf)} (input: {len(in_bpmf)}; "
+                 f"difference = zhuyin added by the system)")
+    lines.append(f"- Fonts used by text spans containing zhuyin symbols: {fonts or 'none'}")
+    # whether the existing zhuyin was treated as ordinary characters
     sample = [it for it in get_pinyin(pages)[0] if BOPOMOFO_RE.match(it["char"])][:5]
-    lines.append(f"- 原有注音符號在 get_pinyin 的結果（char→zy）：{[(s['char'], s['zy']) for s in sample]}")
-    lines.append("- 目視確認請看 _check_04_worksheet_out.png：原有注音符號應正常顯示（不是 ■）；有框線的表格整塊保留成圖片")
+    lines.append(f"- Result of get_pinyin on the existing zhuyin symbols (char->zy): {[(s['char'], s['zy']) for s in sample]}")
+    lines.append("- Visual check: see _check_04_worksheet_out.png. Existing zhuyin symbols should display normally (not ■); bordered tables are kept whole as images")
     return "\n".join(lines)
 
 
 def render_check_pngs():
-    """把 04 的輸入/輸出第一頁轉成 PNG，方便人工看。"""
+    """Render the first page of the 04 input/output to PNG for manual viewing."""
     for name in ("04_worksheet",):
         for tag, path in (("in", find_pdf(f"{name}.pdf") or Path("/nonexistent")), ("out", OUT_DIR / f"{name}.pdf")):
             if path.exists():
@@ -276,34 +276,34 @@ def render_check_pngs():
 
 
 def main():
-    """用法：run_quality_test.py [--only 檔名.pdf] [--pages "1-3, 10"]
-    指定 --only / --pages 時只轉換、不產生報告與準確率（用來驗證頁數選擇）。"""
+    """Usage: run_quality_test.py [--only name.pdf] [--pages "1-3, 10"]
+    With --only / --pages it only converts, with no report or accuracy (used to verify page selection)."""
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", help="只處理這個檔名（在 eval/ 或 test_pdfs/ 裡）")
-    ap.add_argument("--pages", help="要轉換的原 PDF 頁碼，例如 \"1-5, 8, 10-12\"")
-    ap.add_argument("--final", action="store_true", help="同時量最終驗證集（09）。只量一次！不要為了它調規則")
+    ap.add_argument("--only", help="only process this file name (in eval/ or test_pdfs/)")
+    ap.add_argument("--pages", help="source PDF pages to convert, e.g. \"1-5, 8, 10-12\"")
+    ap.add_argument("--final", action="store_true", help="also measure the final validation set (09). Only once! Never tune rules for it")
     args = ap.parse_args()
     OUT_DIR.mkdir(exist_ok=True)
     if args.only or args.pages:
         for p in ([find_pdf(args.only)] if args.only else all_pdfs()):
             r = convert(p, args.pages)
-            print(f"{p.name}: {'成功' if r['success'] else '失敗'} 輸出={r['output']} {r['reason']}")
+            print(f"{p.name}: {'success' if r['success'] else 'failure'} output={r['output']} {r['reason']}")
         return
     pdfs = all_pdfs()
     if not pdfs:
-        sys.exit("eval/ 和 test_pdfs/ 都沒有 PDF")
+        sys.exit("no PDFs in eval/ or test_pdfs/")
 
     records = []
     for p in pdfs:
-        print(f"轉換 {p.name} ...", flush=True)
+        print(f"Converting {p.name} ...", flush=True)
         records.append(convert(p))
 
     with open(OUT_DIR / "run_summary.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["檔名", "是否成功", "失敗原因", "頁數", "總處理秒數", "平均每頁秒數", "輸出檔"])
+        w.writerow(["file", "success", "failure reason", "pages", "total seconds", "seconds per page", "output file"])
         for r in records:
-            w.writerow([r["file"], "成功" if r["success"] else "失敗", r["reason"], r["pages"],
+            w.writerow([r["file"], "success" if r["success"] else "failure", r["reason"], r["pages"],
                         f"{r['total_sec']:.2f}", f"{r['sec_per_page']:.2f}", r["output"]])
 
     poly = []
@@ -311,10 +311,10 @@ def main():
         try:
             poly += polyphone_rows(p)
         except Exception as e:
-            print(f"破音字報告跳過 {p.name}: {e}")
+            print(f"Polyphone report skipped {p.name}: {e}")
     with open(OUT_DIR / "polyphone_report.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["檔名", "頁碼", "字", "系統選的讀音", "所有可能讀音", "上下文(前後各5字,[ ]為該字)"])
+        w.writerow(["file", "page", "character", "reading chosen", "all possible readings", "context (5 characters each side, [ ] marks the character)"])
         w.writerows(poly)
 
     results = {}
@@ -327,32 +327,32 @@ def main():
         tag = label[:2]
         with open(OUT_DIR / f"accuracy_errors_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["句號", "詞", "目標字", "正確讀音", "系統給的讀音", "備註", "類別"])
+            w.writerow(["sentence no.", "word", "target character", "correct reading", "system reading", "note", "category"])
             w.writerows([r + [classify_error(r[2], r[5])] for r in wrong])
         (OUT_DIR / f"accuracy_detail_{tag}.json").write_text(json.dumps(detail, ensure_ascii=False, indent=1), encoding="utf-8")
 
     render_check_pngs()
     by_name = {r["file"]: r for r in records}
-    md = ["# 測試摘要\n", "## 各檔案結果\n",
-          "| 檔名 | 結果 | 頁數 | 總秒數 | 每頁秒數 | 備註 |", "|---|---|---|---|---|---|"]
+    md = ["# Test summary\n", "## Results per file\n",
+          "| file | result | pages | total sec | sec per page | note |", "|---|---|---|---|---|---|"]
     for r in records:
-        md.append(f"| {r['file']} | {'成功' if r['success'] else '失敗'} | {r['pages']} | "
+        md.append(f"| {r['file']} | {'success' if r['success'] else 'failure'} | {r['pages']} | "
                   f"{r['total_sec']:.2f} | {r['sec_per_page']:.2f} | {r['reason']} |")
-    for label in sorted(results, reverse=True):          # 07 驗證集在前：回報準確率以 07 為準
+    for label in sorted(results, reverse=True):          # newest datasets first
         pdf_name, key_path, total, correct, wrong, unmatched = results[label]
-        md.append(f"\n## 準確率：{label}（{pdf_name}，答案表：{key_path.relative_to(ROOT)}）\n")
-        md.append(f"- 答對 {correct} / {total} = **{correct / total:.1%}**（以答案表列數為分母；對位失敗 {len(unmatched)} 筆算答錯）")
+        md.append(f"\n## Accuracy: {label} ({pdf_name}, answer key: {key_path.relative_to(ROOT)})\n")
+        md.append(f"- Correct {correct} / {total} = **{correct / total:.1%}** (denominator = rows in the answer key; {len(unmatched)} alignment failures count as wrong)")
         for row, why in unmatched:
-            md.append(f"  - 對位失敗：句{row['句號']} {row['詞']}：{why}")
-        md.append("\n答錯清單：\n")
-        md.append("| 句號 | 詞 | 正確讀音 | 系統給的讀音 | 類別 |\n|---|---|---|---|---|")
+            md.append(f"  - Alignment failure: sentence {row['句號']} {row['詞']}: {why}")
+        md.append("\nWrong answers:\n")
+        md.append("| sentence no. | word | correct reading | system reading | category |\n|---|---|---|---|---|")
         for sn, word, tchar, right, got, note in wrong:
             md.append(f"| {sn} | {word} | {right} | {got} | {classify_error(tchar, note)} |")
-    md.append("\n## 特殊情況：05_scanned.pdf（掃描檔）\n")
+    md.append("\n## Special case: 05_scanned.pdf (scanned file)\n")
     md.append(check_scanned(by_name.get("05_scanned.pdf", {"pages": 0, "success": False, "output": "", "reason": ""})))
-    md.append("\n## 特殊情況：04_worksheet.pdf（原本就有注音）\n")
+    md.append("\n## Special case: 04_worksheet.pdf (already has zhuyin)\n")
     md.append(check_worksheet())
-    md.append(f"\n## 破音字報告\n\n共 {len(poly)} 列，見 polyphone_report.csv")
+    md.append(f"\n## Polyphone report\n\n{len(poly)} rows; see polyphone_report.csv")
     (OUT_DIR / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
 

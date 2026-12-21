@@ -9,11 +9,11 @@ PREVIEW_CHARS = 10
 
 
 def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None) -> dict:
-    """上傳的 PDF → 加注音的 PDF（重新排版、保留圖片）。
-    pages：要轉換的原 PDF 頁碼，例如 "1-5, 8, 10-12"；None 表示全部（選到的頁數上限 30，超過會丟出 PageSelectionError）。
-    回傳：預覽、來源頁、輸出頁數，以及給使用者的注記（表格／保底區域保留成圖片、略過的空白頁）。"""
+    """Uploaded PDF -> PDF with zhuyin (re-laid-out, images kept).
+    pages: page numbers of the source PDF to convert, e.g. "1-5, 8, 10-12"; None means all (at most 30 selected pages, otherwise PageSelectionError is raised).
+    Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages)."""
     info, log = {}, []
-    content = extract_document(input_path, log=log, pages=pages, info=info)   # 掃描檔會丟出 ScannedPdfError
+    content = extract_document(input_path, log=log, pages=pages, info=info)   # scanned files raise ScannedPdfError
     annotate = lambda text: get_pinyin([text])[0]
     counts = Typesetter(StackedZhuyinPainter(), annotate).render(content, output_path)
     first = next(t for p in content for t in p.texts)

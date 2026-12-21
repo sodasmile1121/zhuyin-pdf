@@ -1,4 +1,4 @@
-"""頁數選擇、重複文字合併、有框線表格保留原樣。不需要 Redis。"""
+"""Page selection, duplicate-text merging, and bordered tables kept as is."""
 import os
 import re
 import tempfile
@@ -92,7 +92,7 @@ class TestWithPdf(unittest.TestCase):
         src = self.path("dup.pdf")
         doc = fitz.open()
         page = doc.new_page()
-        for dx in (0, 0.8):                    # 同一段文字畫兩次（模擬粗體／陰影）
+        for dx in (0, 0.8):                    # the same text drawn twice (simulating bold/shadow)
             page.insert_text((72 + dx, 100 + dx), "老樹坑可以怎麼辦，我們一起幫忙想想看！", fontname="china-t", fontsize=14)
         page.insert_text((72, 200), "另一段不一樣的文字。", fontname="china-t", fontsize=14)
         doc.save(src)
@@ -124,10 +124,10 @@ class TestTables(unittest.TestCase):
             self.assertEqual([r["reason"] for r in log], ["有框線表格"])
             self.assertIn("表格上面的題目", all_text)
             self.assertIn("表格下面的題目", all_text)
-            self.assertNotIn("格0", all_text)          # 表格裡的字不抽出
-            self.assertEqual(sum(len(pc.images) for pc in pcs), 0)       # 表格不放頁面上方
+            self.assertNotIn("格0", all_text)          # text inside the table is not extracted
+            self.assertEqual(sum(len(pc.images) for pc in pcs), 0)       # the table is not placed at the top of the page
             kinds = [type(e).__name__ for e in pcs[0].flow]
-            self.assertEqual(kinds, ["TextBlock", "ImageBlock", "TextBlock"])   # 題目、表格、題目：維持原本上下關係
+            self.assertEqual(kinds, ["TextBlock", "ImageBlock", "TextBlock"])   # question, table, question: the original vertical order is kept
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-"""結構化日誌：每次轉換一行 JSON 寫到 stdout（Cloud Run 會自動收進 Cloud Logging）。
-不記錄檔名、檔案內容、IP。"""
+"""Structured logging: one JSON line per conversion to stdout (Cloud Run collects it into Cloud Logging automatically).
+Filenames, file contents and IPs are never logged."""
 import json
 import sys
 import time

@@ -1,14 +1,14 @@
-"""從 PDF 取出「依閱讀順序排好的內容」：文字段落與圖片，一個輸出頁一份 PageContent。
+"""Extract content from a PDF in reading order: text paragraphs and images, one PageContent per output page.
 
-只負責取內容，不管怎麼排版、怎麼畫注音（那是 layout.py / zhuyin_painter.py 的事）。
-規則：
-- 原書一頁 → 一份 PageContent（圖片在上、文字在下，由 layout.py 排）
-- 橫向頁面、左右兩半各自有文字：
-    * 有大圖橫跨中線 → 不切（整張圖在上，下面先左半文字、再右半文字）
-    * 沒有跨頁大圖 → 從中線切成左、右兩頁
-- 直排（單欄）／連成一串的兩個單字區塊 → 合併成一行
-- 保底：判斷不出閱讀順序的區域（旋轉文字、弧形／散落的單字、多欄直排）不抽文字，
-  整塊當成圖片保留原樣（沒有注音，但不會出現亂碼）
+Only extracts content; how it is laid out and how zhuyin is drawn is not its job (that belongs to layout.py / zhuyin_painter.py).
+Rules:
+- One source page -> one PageContent (images on top, text below; laid out by layout.py)
+- Landscape pages with text on both halves:
+    * a big image crossing the midline -> don't split (whole image on top, then left-half text, then right-half text)
+    * no spread-wide image -> split at the midline into left and right pages
+- Vertical text (single column) / two adjacent single-character blocks -> merged into one line
+- Fallback: regions whose reading order can't be determined (rotated text, arcs / scattered single characters, multi-column vertical text)
+  are not extracted as text; the whole region is kept as an image (no zhuyin, but no garbled output)
 """
 import re
 from collections import Counter
@@ -22,45 +22,45 @@ from zhuyin.pdf_service import clean_text
 
 
 class ScannedPdfError(ValueError):
-    """PDF 沒有任何文字層（掃描檔），目前不支援。"""
+    """The PDF has no text layer at all (a scan); not supported for now."""
 
 
 @dataclass
 class TextBlock:
     text: str
-    size: float            # 原 PDF 的字級（pt）
+    size: float            # font size in the original PDF (pt)
     align: str = "left"    # left / center
     bbox: tuple = (0, 0, 0, 0)
-    vertical: bool = False  # 區塊內每行只有一個字（直排文字）
-    rotated: bool = False   # 文字方向不是水平（旋轉文字）
+    vertical: bool = False  # every line in the block has a single character (vertical text)
+    rotated: bool = False   # text direction is not horizontal (rotated text)
 
 
 @dataclass
 class ImageBlock:
     jpeg: bytes
-    width_pt: float        # 原 PDF 中的尺寸，排版時再縮放
+    width_pt: float        # size in the original PDF; scaled at layout time
     height_pt: float
     bbox: tuple = (0, 0, 0, 0)
-    inline: bool = False   # True：留在閱讀順序裡（有框線的表格）；False：放在頁面上方
+    inline: bool = False   # True: stays in reading order (bordered table); False: placed at the top of the page
 
 
 @dataclass
 class PageContent:
     texts: List[TextBlock] = field(default_factory=list)
     images: List[ImageBlock] = field(default_factory=list)
-    width: float = 595.0   # 此頁的參考寬度（pt）：圖片在輸出頁的相對大小依它決定
-    src_no: int = 1        # 來源頁碼（從 1 起算）
-    kind: str = "一般頁"    # 一般頁 / 跨頁不切 / 跨頁切開（左）/ 跨頁切開（右）
-    flow: Optional[list] = None   # 有 inline 圖片（表格）時：文字與表格圖片依閱讀順序排好的清單；否則為 None
+    width: float = 595.0   # reference width of this page (pt): determines the image's relative size on the output page
+    src_no: int = 1        # source page number (1-based)
+    kind: str = "一般頁"    # 一般頁 / 跨頁不切 / 跨頁切開（左）/ 跨頁切開（右） (normal / spread unsplit / spread split left / spread split right; these labels are data used by the report scripts)
+    flow: Optional[list] = None   # With inline images (tables): a list of text and table images in reading order; otherwise None
 
 
-# 頁面上下邊緣、只有數字與少數符號的孤立區塊（頁碼、價格、條碼）
+# Isolated blocks at the top/bottom page edges holding only digits and a few symbols (page numbers, prices, barcodes)
 _EDGE_NOISE = re.compile(r"^[\d\s\-–—.,:/·元圓$]+$")
 EDGE_FRACTION = 0.15
 MIN_IMAGE_AREA_FRACTION = 0.02
 IMAGE_MAX_PX = 1200
 IMAGE_MAX_DPI = 150
-TABLE_MAX_PX = 1800      # 表格圖片（可能被放大到頁寬）用較高解析度，確保不模糊
+TABLE_MAX_PX = 1800      # Table images (possibly enlarged to page width) use a higher resolution so they stay sharp
 TABLE_MAX_DPI = 300
 
 
@@ -70,16 +70,16 @@ def _is_edge_noise(text: str, bbox, page_h: float) -> bool:
     return bbox[3] < page_h * EDGE_FRACTION or bbox[1] > page_h * (1 - EDGE_FRACTION)
 
 
-DUP_OFFSET_PT = 4.0   # 內容相同、位置偏移不超過這個值的文字，視為「為了粗體／陰影而畫兩次」
+DUP_OFFSET_PT = 4.0   # Text with identical content and an offset within this value is treated as drawn twice for bold/shadow
 
 
 def _text_blocks(page) -> List[TextBlock]:
     blocks = []
-    kept_lines = []   # (正規化文字, bbox)：已保留的行，用來濾掉重複繪製
+    kept_lines = []   # (normalised text, bbox): lines already kept, used to filter duplicate drawing
     for b in page.get_text("dict")["blocks"]:
         if b.get("type") != 0:
             continue
-        # 先逐行濾掉頁面邊緣的孤立數字（頁碼、價格、條碼），再組成段落文字
+        # First filter isolated digits at the page edges (page numbers, prices, barcodes) line by line, then build the paragraph text
         lines = []
         for l in b["lines"]:
             lt = clean_text("".join(s["text"] for s in l["spans"]))
@@ -87,11 +87,11 @@ def _text_blocks(page) -> List[TextBlock]:
                 continue
             if lt and any(lt == t and abs(l["bbox"][0] - bb[0]) <= DUP_OFFSET_PT and abs(l["bbox"][1] - bb[1]) <= DUP_OFFSET_PT
                           for t, bb in kept_lines):
-                continue                                  # 與已保留的行內容相同、位置幾乎重疊 → 重複繪製
+                continue                                  # same content as a kept line and almost the same position -> duplicate drawing
             if lt:
                 kept_lines.append((lt, l["bbox"]))
             lines.append(l)
-        # 同一區塊裡，「一個字一行」的那一層，若合起來正好是其他行的文字 → 是重複繪製的另一層，丟掉
+        # Within one block, a layer of "one character per line" that together spells the text of the other lines is a duplicate layer; drop it
         line_text = lambda l: clean_text("".join(s["text"] for s in l["spans"]))
         singles = [l for l in lines if len(_core(line_text(l))) <= 1 and line_text(l)]
         fulls = [l for l in lines if len(_core(line_text(l))) >= 2]
@@ -112,11 +112,11 @@ def _text_blocks(page) -> List[TextBlock]:
 
 
 def _core(text: str) -> str:
-    return re.sub(r"[^\w]", "", text)      # 去掉標點與空白，只比對文字本體
+    return re.sub(r"[^\w]", "", text)      # strip punctuation and whitespace; compare only the text itself
 
 
 def _overlap(a, b) -> float:
-    """兩個 bbox 的重疊面積 / 較小者的面積。"""
+    """Overlap area of two bboxes / area of the smaller one."""
     w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
     if w <= 0 or h <= 0:
         return 0.0
@@ -124,8 +124,8 @@ def _overlap(a, b) -> float:
 
 
 def _drop_duplicate_blocks(blocks: List[TextBlock]) -> List[TextBlock]:
-    """同一段文字被畫兩層（粗體、陰影、或另一層字型）：文字本體相同（或是另一塊的一部分）、位置重疊 → 只留一份，
-    優先留文字較長的那份（通常帶標點）。"""
+    """The same text drawn in two layers (bold, shadow, or another font layer): if the text itself is identical (or part of another block) and the positions overlap -> keep one,
+    preferring the longer text (usually the one with punctuation)."""
     keep = []
     for b in sorted(blocks, key=lambda b: -len(b.text)):
         key = _core(b.text)
@@ -167,12 +167,12 @@ def _merged(group, text=None):
 
 
 def _merge_char_blocks(blocks: List[TextBlock]):
-    """回傳 (文字區塊, 保底區域)。
-    - 單欄直排：同一欄、上下相接的單字區塊 → 合併成一行（由上到下）
-    - 兩個相鄰的小區塊 → 合併成一行（由左到右）
-    - 保底（不抽文字，保留原樣）：旋轉文字；三個以上相連的小區塊（弧形／散落單字）；
-      兩欄以上相鄰且上下重疊的直排（多欄直排）
-    保底區域格式：(原因, [被排除的區塊], 區域 bbox 或 None)"""
+    """Return (text blocks, fallback regions).
+    - Single-column vertical text: single-character blocks in the same column, stacked -> merged into one line (top to bottom)
+    - Two adjacent small blocks -> merged into one line (left to right)
+    - Fallback (text not extracted, kept as is): rotated text; three or more adjacent small blocks (arcs / scattered characters);
+      two or more adjacent vertical columns that overlap vertically (multi-column vertical text)
+    Fallback region format: (reason, [excluded blocks], region bbox or None)"""
     fallback = []
     rotated = [b for b in blocks if b.rotated]
     for b in rotated:
@@ -183,7 +183,7 @@ def _merge_char_blocks(blocks: List[TextBlock]):
     cx = lambda b: (b.bbox[0] + b.bbox[2]) / 2
     cy = lambda b: (b.bbox[1] + b.bbox[3]) / 2
 
-    # --- 垂直欄：先依 x 中心分欄，欄內由上到下接起來 ---
+    # --- vertical columns: group by x centre, then join each column top to bottom ---
     columns = []
     for b in sorted(small, key=cx):
         for col in columns:
@@ -200,7 +200,7 @@ def _merge_char_blocks(blocks: List[TextBlock]):
                 vgroups.append(g)
     in_v = {id(b) for g in vgroups for b in g}
 
-    # 多欄直排：兩欄中心距離小於 3 個字，且上下範圍有重疊 → 保底
+    # Multi-column vertical text: column centres less than 3 characters apart and vertical ranges overlapping -> fallback
     flagged = set()
     for i in range(len(vgroups)):
         for j in range(i + 1, len(vgroups)):
@@ -215,7 +215,7 @@ def _merge_char_blocks(blocks: List[TextBlock]):
         else:
             merged.append(_merged(g))
 
-    # --- 水平：沒進直排的小區塊，左右相接 ---
+    # --- horizontal: small blocks not in vertical text, joined left to right ---
     left = [b for b in small if id(b) not in in_v]
     leftover = []
     for g in _chain(sorted(left, key=lambda b: (b.bbox[0], b.bbox[1])),
@@ -231,8 +231,8 @@ def _merge_char_blocks(blocks: List[TextBlock]):
 
 
 def _merge_wrapped_lines(blocks: List[TextBlock]) -> List[TextBlock]:
-    """有些 PDF 把同一段的每一行存成獨立區塊。
-    上一行寫滿到右邊界、字級相同、行距小於約一行半 → 視為同一段。"""
+    """Some PDFs store each line of a paragraph as a separate block.
+    Previous line reaches the right margin, same font size, line gap under about 1.5 lines -> same paragraph."""
     if not blocks:
         return blocks
     right = max(b.bbox[2] for b in blocks)
@@ -276,8 +276,8 @@ def _cluster_images(rects: List[fitz.Rect]) -> List[fitz.Rect]:
 
 def _render_regions(path: str, page_no: int, regions: List[fitz.Rect], keep: List[fitz.Rect],
                     hires: Optional[List[bool]] = None) -> List[ImageBlock]:
-    """把圖片區域轉成 JPEG。先把文字從複本頁面刪掉，疊在插圖上的原文才不會進圖裡；
-    但「保底區域」（看不懂的文字）要原樣留在圖裡，所以不刪。"""
+    """Render an image region to JPEG. Text is first removed from a copy of the page so original text overlaid on illustrations doesn't end up in the image;
+    fallback regions (text we don't understand) must stay in the image as is, so they are not removed."""
     if not regions:
         return []
     with fitz.open(path) as copy:
@@ -303,7 +303,7 @@ def _render_regions(path: str, page_no: int, regions: List[fitz.Rect], keep: Lis
         return out
 
 
-BIG_IMAGE_FRACTION = 0.10   # 面積佔整頁 10% 以上才算「大圖」
+BIG_IMAGE_FRACTION = 0.10   # counts as a "big image" only at 10% or more of the page area
 
 
 def _crosses_mid(r: fitz.Rect, mid: float) -> bool:
@@ -312,7 +312,7 @@ def _crosses_mid(r: fitz.Rect, mid: float) -> bool:
 
 
 def _bordered_tables(page) -> List[tuple]:
-    """有框線的表格（至少 2 列 × 2 欄）的 bbox。沒有框線的表格偵測不到，不處理。"""
+    """Bboxes of bordered tables (at least 2 rows x 2 columns). Tables without borders aren't detected and aren't handled."""
     try:
         tables = page.find_tables().tables
     except Exception:
@@ -322,13 +322,13 @@ def _bordered_tables(page) -> List[tuple]:
 
 def extract_document(path: str, log: Optional[list] = None, pages: Optional[str] = None,
                      info: Optional[dict] = None) -> List[PageContent]:
-    """回傳依輸出順序排好的頁面內容。
-    pages：要轉換的原 PDF 頁碼（例如 "1-5, 8"），None 表示全部（上限見 page_selection.MAX_PAGES）。
-    log 若給定，會記錄每個被當成圖片保留的保底區域（含有框線的表格）。"""
+    """Return the page contents in output order.
+    pages: source PDF page numbers to convert (e.g. "1-5, 8"); None means all (limit: see page_selection.MAX_PAGES).
+    If log is given, every fallback region kept as an image (bordered tables included) is recorded in it."""
     result: List[PageContent] = []
     with fitz.open(path) as doc:
         if doc.is_encrypted:
-            raise ValueError("PDF 已加密，無法處理")
+            raise ValueError("PDF is encrypted and cannot be processed")
         selected = set(parse_page_selection(pages, len(doc)))
         if info is not None:
             info["total_pages"] = len(doc)
@@ -349,7 +349,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             seen, rects = set(), []
             for i in page.get_image_info():
                 key = tuple(round(v) for v in i["bbox"])
-                if key not in seen:                     # 圖片與其遮罩常有相同位置，只留一份
+                if key not in seen:                     # an image and its mask often share a position; keep one
                     seen.add(key)
                     rects.append(fitz.Rect(i["bbox"]))
 
@@ -372,10 +372,10 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                 if mode != "split":
                     return 0
                 if _crosses_mid(r, mid):
-                    return 0                            # 跨越中線：不切斷，放左半
+                    return 0                            # crosses the midline: don't cut it, put it in the left half
                 return 0 if (r.x0 + r.x1) / 2 < mid else 1
 
-            # 圖片叢集（每個輸出頁各自合併）
+            # image clusters (merged separately for each output page)
             clusters_by_page = []
             for pi, (x0, x1) in enumerate(sides):
                 mine = [r for r in rects if region_of(r) == pi]
@@ -383,8 +383,8 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                 clusters_by_page.append([c for c in _cluster_images(mine) if c.width * c.height >= area_min])
             all_clusters = [c for cl in clusters_by_page for c in cl]
 
-            # 保底區域：已在某張圖裡的不用另外存；不在圖裡的另存成一張圖
-            keep_rects, extra_by_page = [], [[] for _ in sides]   # extra：(區域, 是否 inline)
+            # Fallback regions: those already inside an image need no separate copy; others are saved as an image of their own
+            keep_rects, extra_by_page = [], [[] for _ in sides]   # extra: (region, is_inline)
             for reason, group, rect in fallback:
                 bb = fitz.Rect(rect if rect else _group_bbox(group))
                 keep_rects.append(bb)
@@ -400,7 +400,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             pending = []
             for pi, (x0, x1) in enumerate(sides):
                 if mode == "unsplit":
-                    groups = [[t for t in texts if tcx(t) < mid], [t for t in texts if tcx(t) >= mid]]   # 先左半、再右半
+                    groups = [[t for t in texts if tcx(t) < mid], [t for t in texts if tcx(t) >= mid]]   # left half first, then right half
                     groups = [_merge_wrapped_lines(sorted(h, key=lambda b: (round(b.bbox[1]), b.bbox[0]))) for h in groups]
                     for h, (hx0, hx1) in zip(groups, [(0.0, mid), (mid, W)]):
                         for t in h:
@@ -423,7 +423,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                     im = next(imgs)
                     im.inline = is_inline
                     (inline if is_inline else top).append(im)
-                if inline:                       # 表格：依上下位置插進文字之間
+                if inline:                       # table: inserted among the text according to vertical position
                     for im in sorted(inline, key=lambda i: i.bbox[1]):
                         g = groups[1 if (mode == "unsplit" and (im.bbox[0] + im.bbox[2]) / 2 >= mid) else 0]
                         idx = next((i for i, e in enumerate(g) if e.bbox[1] > im.bbox[1]), len(g))
@@ -440,7 +440,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
 
 
 def body_font_size(pages: List[PageContent]) -> float:
-    """全文最常見的字級（以字數加權），當作內文大小。"""
+    """The most common font size in the whole text (weighted by character count), taken as the body size."""
     c = Counter()
     for p in pages:
         for t in p.texts:

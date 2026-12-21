@@ -1,4 +1,4 @@
-"""排版：斷行、換頁、圖片位置。不管注音怎麼畫（交給 painter）。"""
+"""Layout: line breaking, pagination, image placement. How zhuyin is drawn is left to the painter."""
 import io
 from dataclasses import dataclass
 from typing import Callable, List
@@ -21,11 +21,11 @@ MARGIN = 50.0
 SIZE_RATIO_MIN, SIZE_RATIO_MAX = 0.7, 1.8
 LINE_HEIGHT_ANNOTATED = 1.95
 LINE_HEIGHT_PLAIN = 1.5
-IMAGE_MAX_HEIGHT_FRACTION = 0.6   # 圖片區自然大小的上限（佔可用高度）
-IMAGE_MIN_HEIGHT_FRACTION = 1 / 3  # 為了擠進同一頁，圖片最小縮到頁高的 1/3
-IMAGE_SQUEEZE_FLOOR = 0.15         # 只為避免「只剩一兩行字的頁面」時，才允許縮到這個比例
+IMAGE_MAX_HEIGHT_FRACTION = 0.6   # upper bound of the image area's natural size (fraction of available height)
+IMAGE_MIN_HEIGHT_FRACTION = 1 / 3  # to fit on one page, shrink the image to at least 1/3 of the page height
+IMAGE_SQUEEZE_FLOOR = 0.15         # allowed only to avoid a page left with one or two lines of text
 MIN_LINES_LAST_PAGE = 3
-INLINE_IMAGE_MAX_ENLARGE = 1.5     # 留在閱讀順序裡的圖片（表格）最多放大幾倍
+INLINE_IMAGE_MAX_ENLARGE = 1.5     # maximum enlargement for images kept in reading order (tables)
 
 
 @dataclass
@@ -33,8 +33,8 @@ class Line:
     tokens: list
     size: float
     align: str
-    height: float          # 含段落間距
-    image: object = None   # 不是文字行，而是留在閱讀順序裡的圖片（有框線的表格）
+    height: float          # includes paragraph spacing
+    image: object = None   # not a text line but an image kept in reading order (a bordered table)
     img_w: float = 0.0
     img_h: float = 0.0
 
@@ -49,11 +49,11 @@ class Token:
 
 class Typesetter:
     def __init__(self, painter, annotate: Callable[[str], List[dict]]):
-        """annotate(text) -> [{"char":..., "zy":...}, ...]，與 text 逐字對應。"""
+        """annotate(text) -> [{"char":..., "zy":...}, ...], one entry per character of text."""
         self.painter = painter
         self.annotate = annotate
 
-    # ---- 文字 → token ----
+    # ---- text -> tokens ----
     def _tokens(self, text: str, size: float) -> List[Token]:
         items = self.annotate(text)
         toks: List[Token] = []
@@ -87,7 +87,7 @@ class Typesetter:
             if w + t.width > avail and lines[-1] and not (closing and w + t.width <= avail + size):
                 carry: List[Token] = []
                 while lines[-1] and lines[-1][-1].kind == "punct" and lines[-1][-1].text in OPENING:
-                    carry.insert(0, lines[-1].pop())      # 開括號不放行尾
+                    carry.insert(0, lines[-1].pop())      # an opening bracket doesn't end a line
                 lines.append(carry)
                 w = sum(x.width for x in carry)
             if t.kind == "space" and not lines[-1]:
@@ -96,11 +96,11 @@ class Typesetter:
             w += t.width
         return [ln for ln in lines if ln]
 
-    # ---- 一份 PageContent → 一到多個輸出頁 ----
+    # ---- one PageContent -> one or more output pages ----
     def _lines(self, flow, body, content_w, pc_width, avail) -> List[Line]:
         lines: List[Line] = []
         for e in flow:
-            if isinstance(e, ImageBlock):        # 留在閱讀順序裡的圖片（表格）：等比例放大（最多 1.5 倍）到頁寬，不變形
+            if isinstance(e, ImageBlock):        # Image kept in reading order (table): enlarged proportionally (up to 1.5x) to page width, never distorted
                 w = min(content_w, e.width_pt * INLINE_IMAGE_MAX_ENLARGE)
                 h = w * e.height_pt / e.width_pt
                 if h > avail * 0.9:
@@ -128,13 +128,13 @@ class Typesetter:
                 used, limit = 0.0, cap
             pages[-1].append(ln)
             used += ln.height
-        # 最後一頁不要只剩一兩行：從前一頁尾端借行
+        # Don't leave the last page with only one or two lines: borrow lines from the end of the previous page
         while len(pages) > 1 and len(pages[-1]) < MIN_LINES_LAST_PAGE and len(pages[-2]) > 1:
             pages[-1].insert(0, pages[-2].pop())
         return pages
 
     def render(self, pages: List[PageContent], out_path: str) -> List[int]:
-        """回傳每份 PageContent 實際輸出的頁數。"""
+        """Return how many pages each PageContent actually produced."""
         register_fonts()
         body = body_font_size(pages)
         W, H = A4
@@ -148,14 +148,14 @@ class Typesetter:
             lines = self._lines(pc.flow if pc.flow is not None else pc.texts, body, content_w, pc.width, avail)
             text_h = sum(l.height for l in lines)
 
-            # 圖片：依來源大小等比例縮放，自然高度上限為可用高度的 60%
+            # Image: scaled proportionally from its source size; natural height capped at 60% of the available height
             sized = []
             for im in pc.images:
                 w = content_w * min(1.0, max(0.2, im.width_pt / pc.width))
                 sized.append([im, w, w * im.height_pt / im.width_pt])
             nat_h = sum(h for _, _, h in sized) + gap * max(0, len(sized) - 1)
             if nat_h > avail * IMAGE_MAX_HEIGHT_FRACTION and not lines:
-                cap_h = avail            # 只有圖片的頁面：可以用滿一頁
+                cap_h = avail            # image-only page: may use the whole page
             else:
                 cap_h = avail * IMAGE_MAX_HEIGHT_FRACTION
             img_h = min(nat_h, cap_h)
@@ -163,13 +163,13 @@ class Typesetter:
 
             first_cap = avail - (img_h + sep if sized else 0)
             if sized and lines and text_h > first_cap:
-                # 放不下：先把圖片縮小（最小到頁高 1/3，自然就更小則不縮）
+                # Doesn't fit: shrink the image first (down to 1/3 of the page height; no shrinking if it is naturally smaller)
                 floor = min(img_h, H * IMAGE_MIN_HEIGHT_FRACTION)
                 want = max(floor, avail - sep - text_h)
                 img_h = min(img_h, want)
                 first_cap = avail - img_h - sep
                 chunks = self._paginate(lines, first_cap, avail)
-                # 溢出很少 → 為了避免只剩一兩行字的頁面，優先把圖片縮得更小擠回同一頁
+                # Overflow is small -> to avoid a page with only one or two lines, shrink the image further to squeeze back onto the same page
                 if len(chunks) > 1 and sum(len(ch) for ch in chunks[1:]) < MIN_LINES_LAST_PAGE:
                     if avail - sep - text_h >= H * IMAGE_SQUEEZE_FLOOR:
                         img_h = avail - sep - text_h

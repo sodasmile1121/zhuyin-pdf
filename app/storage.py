@@ -1,5 +1,5 @@
-"""結果檔案的存放。第 1 階段：本機資料夾（第 3 階段換成 Cloud Storage，介面不變）。
-只存「轉換結果」，不存使用者上傳的原檔。檔名是不可猜的隨機字串。"""
+"""Storage for result files. Phase 1: a local folder (phase 3 swaps in Cloud Storage, same interface).
+Only conversion results are stored, never the user's uploaded original. File names are unguessable random strings."""
 import os
 import re
 import secrets
@@ -16,7 +16,7 @@ class LocalStorage:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.ttl_sec = ttl_hours * 3600
 
-    KINDS = {"pdf": "pdf", "thumb": "jpg"}      # 結果 PDF 與縮圖，規則相同：私有、24 小時後失效並刪除
+    KINDS = {"pdf": "pdf", "thumb": "jpg"}      # Result PDF and thumbnail follow the same rules: private, expire and are deleted after 24 hours
 
     def save(self, data: bytes, thumb: Optional[bytes] = None) -> str:
         rid = secrets.token_urlsafe(24)
@@ -29,7 +29,7 @@ class LocalStorage:
         return rid
 
     def path(self, rid: str, kind: str = "pdf") -> Optional[Path]:
-        """過期或不存在回傳 None（過期的順手刪掉）。"""
+        """Returns None if expired or missing (expired files are deleted on the way)."""
         if not _ID_RE.match(rid):
             return None
         p = self.dir / f"{rid}.{self.KINDS[kind]}"

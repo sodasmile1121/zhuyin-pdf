@@ -1,4 +1,4 @@
-"""「得」「地」「一」「不」規則的單元測試（不需要 Redis）。"""
+"""Unit tests for the 得, 地, 一 and 不 rules."""
 import unittest
 
 from zhuyin.nlp_service import get_pinyin
@@ -46,7 +46,7 @@ class TestTaiwanWords(unittest.TestCase):
 
     def test_bang_wan_and_xi(self):
         self.assertEqual(reading("傍晚了。", "傍"), "ㄅㄤ")
-        self.assertEqual(reading("依傍著山。", "傍"), "ㄅㄤˋ")          # 其他的「傍」不受影響
+        self.assertEqual(reading("依傍著山。", "傍"), "ㄅㄤˋ")          # other uses of 傍 are unaffected
         for text in ["夕陽很美。", "除夕到了。", "七夕。"]:
             self.assertEqual(reading(text, "夕"), "ㄒㄧˋ", text)
 

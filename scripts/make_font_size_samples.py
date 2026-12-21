@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""以 02_story 第一頁，用內文 18、20、22 pt 各產生一份 PDF，方便印出來比較（不改預設字級）。
-用法（在 repo 根目錄）：.venv/bin/python scripts/make_font_size_samples.py"""
+"""Using the first page of 02_story, produce one PDF each at body sizes 18, 20 and 22 pt, to print and compare (the default size is unchanged).
+Usage (from the repo root)：.venv/bin/python scripts/make_font_size_samples.py"""
 import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,5 +17,5 @@ pages = extract_document(str(ROOT / "eval" / "02_story.pdf"), pages="1")
 for pt in (18, 20, 22):
     layout.BODY_PT = pt
     n = layout.Typesetter(StackedZhuyinPainter(), lambda t: get_pinyin([t])[0]).render(pages, str(OUT / f"02_p1_{pt}pt.pdf"))
-    print(f"{pt} pt（注音 {pt * StackedZhuyinPainter.SYMBOL_SIZE:.1f} pt）→ 輸出 {sum(n)} 頁")
+    print(f"{pt} pt (zhuyin {pt * StackedZhuyinPainter.SYMBOL_SIZE:.1f} pt) -> {sum(n)} pages")
 layout.BODY_PT = default
