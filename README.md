@@ -1,12 +1,26 @@
-# 注音 PDF
+# Zhuyin PDF
 
-把現成的 PDF（兒童讀物、講義、文章）上傳，輸出**加上注音、重新排版好的 PDF**：每一頁整理成「圖在上、注音文字在下」的閱讀版。免註冊、免費。
+Upload an existing PDF (a children's book, a worksheet, an article) and get back a **re-laid-out PDF with zhuyin (Bopomofo) annotations**. Each page is rearranged into a reading edition: **images on top, annotated text below**. No sign-up, free to use.
 
-> 狀態：開發中（本機可以跑；雲端部署與公開上線前的項目見 [CLAUDE.md](CLAUDE.md)）。
+It is built for parents and teachers of young learners of Taiwanese Mandarin, including Taiwanese families and Chinese schools overseas. Unlike tools that make you paste text in, it works directly on the PDF you already have.
 
-## 在本機執行
+> **Status: in development.** It runs locally. Cloud deployment and the other items required before a public launch are tracked in [CLAUDE.md](CLAUDE.md).
 
-需要 Python 3.11。
+## What it does
+
+- Keeps the images and places them above the text on each page.
+- Adds vertical zhuyin to the right of each character, following the Taiwan Ministry of Education conventions for tone marks (second, third and fourth tones on the last symbol; the neutral-tone dot above the group).
+- Chooses readings for polyphonic characters with a pipeline of rules and word tables tuned for Taiwan Mandarin (see [CLAUDE.md](CLAUDE.md) for the details and the accuracy history).
+- Lets you convert only some pages, for example `1-5, 8, 10-12` (up to 30 pages per run).
+- Handles two-page spreads, bordered tables (kept as images, without zhuyin) and text it cannot order reliably (also kept as images).
+
+**Not supported:** scanned PDFs without a text layer, and tables without borders.
+
+**Accuracy:** polyphonic characters can be wrong. Please have a parent or teacher check the result.
+
+## Run it locally
+
+Requires Python 3.11.
 
 ```bash
 python3 -m venv .venv
@@ -14,30 +28,34 @@ python3 -m venv .venv
 .venv/bin/python -m uvicorn app.main:app --port 8080
 ```
 
-然後打開 http://127.0.0.1:8080 。
+Then open http://127.0.0.1:8080.
 
-## 測試
+## Tests
 
 ```bash
-.venv/bin/python -m pytest                      # 單元測試
-.venv/bin/python scripts/run_quality_test.py    # 批次轉換 eval/ 並量破音字準確率
+.venv/bin/python -m pytest                      # unit tests
+.venv/bin/python scripts/run_quality_test.py    # convert everything in eval/ and measure polyphone accuracy
 ```
 
-腳本與測試檔的分工、準確率的紀錄方式，請看 [CLAUDE.md](CLAUDE.md) 的「測試」一節。
+How the test sets are divided, and how accuracy is reported, is described in the "Testing" section of [CLAUDE.md](CLAUDE.md).
 
-## 目錄
+## Project layout
 
-| 路徑 | 內容 |
+| Path | Contents |
 |---|---|
-| `zhuyin/` | 轉換函式庫：抽取內容、排版、注音畫法、注音規則與詞表 |
-| `app/` | FastAPI 服務 |
-| `static/` | 單一頁面的前端 |
-| `tests/` | 單元測試 |
-| `eval/` | 原創的測試檔與答案表（開發集，可以公開）。最終驗證集不在 repo 裡 |
-| `scripts/` | 品質評估與小工具 |
+| `zhuyin/` | Conversion library: content extraction, layout, zhuyin painter, reading rules and word tables |
+| `app/` | FastAPI service |
+| `static/` | Single-page front end |
+| `tests/` | Unit tests |
+| `eval/` | Original development test files and answer keys (safe to publish). The final validation set is not in the repository |
+| `scripts/` | Quality evaluation and small tools |
 
-## 授權
+## Privacy
 
-本專案以 **AGPL-3.0** 授權（見 [LICENSE](LICENSE)），因為使用了 PyMuPDF（AGPL-3.0）。第三方元件與字型的授權見 [NOTICE](NOTICE)。
+Uploaded files are used only for the conversion and are meant to be deleted within 24 hours. Feedback sent through the in-page form contains only what the user writes (plus an optional contact address); uploaded files and file names are never attached.
 
-有版權的讀物（例如測試用的繪本）**不在這個 repo 裡**，也不能 commit；請放在 `test_pdfs/`（已被 `.gitignore` 擋掉）。
+## License
+
+Released under the **AGPL-3.0** (see [LICENSE](LICENSE)), because it uses PyMuPDF, which is AGPL-3.0. Third-party components and fonts keep their own licenses; see [NOTICE](NOTICE).
+
+Copyrighted books used for local testing are **not** part of this repository and must never be committed; keep them in `test_pdfs/`, which is git-ignored.
