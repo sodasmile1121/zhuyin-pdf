@@ -29,8 +29,8 @@ def parse_page_selection(spec: Optional[str], total_pages: int) -> List[int]:
     if spec is None or not spec.strip():
         if total_pages > MAX_PAGES:
             raise PageSelectionError(
-                f"這份 PDF 有 {total_pages} 頁，超過一次最多 {MAX_PAGES} 頁的上限。"
-                f"請指定要轉換的頁碼，例如「1-{MAX_PAGES}」。",
+                f"這份 PDF 有 {total_pages} 頁，超過一次最多 {MAX_PAGES} 頁的上限"
+                f"請指定要轉換的頁碼，例如「1-{MAX_PAGES}」",
                 code="too_many_pages", details={"total_pages": total_pages, "max_pages": MAX_PAGES})
         return list(range(1, total_pages + 1))
 
@@ -40,22 +40,22 @@ def parse_page_selection(spec: Optional[str], total_pages: int) -> List[int]:
         if not re.fullmatch(r"\d+(-\d+)?", token):
             shown = token if token else "（空白）"
             raise PageSelectionError(
-                f"頁碼格式看不懂：「{shown}」。請用像「1-5, 8, 10-12」的格式（只能有數字、逗號和連字號）。")
+                f"頁碼格式看不懂：「{shown}」，請用像「1-5, 8, 10-12」的格式（只能有數字、逗號和連字號）")
         if "-" in token:
             a, b = (int(x) for x in token.split("-"))
             if a > b:
-                raise PageSelectionError(f"頁碼範圍顛倒：「{token}」。請寫成「{b}-{a}」。")
+                raise PageSelectionError(f"頁碼範圍顛倒：「{token}」，請寫成「{b}-{a}」")
         else:
             a = b = int(token)
         for p in (a, b):
             if p < 1:
-                raise PageSelectionError("頁碼要從 1 開始。")
+                raise PageSelectionError("頁碼要從 1 開始")
             if p > total_pages:
-                raise PageSelectionError(f"頁碼超出範圍：這份 PDF 只有 {total_pages} 頁，但你選了第 {p} 頁。")
+                raise PageSelectionError(f"頁碼超出範圍：這份 PDF 只有 {total_pages} 頁，但你選了第 {p} 頁")
         pages.update(range(a, b + 1))
         if len(pages) > MAX_PAGES:                  # stop early so "1-99999999" can't build a huge set
             break
     if len(pages) > MAX_PAGES:
-        raise PageSelectionError(f"你選了超過 {MAX_PAGES} 頁，一次最多轉換 {MAX_PAGES} 頁。請減少頁數。",
+        raise PageSelectionError(f"你選了超過 {MAX_PAGES} 頁，一次最多轉換 {MAX_PAGES} 頁，請減少頁數",
                                  code="too_many_pages", details={"total_pages": total_pages, "max_pages": MAX_PAGES})
     return sorted(pages)

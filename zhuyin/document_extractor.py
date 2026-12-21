@@ -435,7 +435,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                                               width=width, src_no=n + 1, kind=kind,
                                               flow=flow if inline else None))
     if not any(pc.texts for pc in result):
-        raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔。")
+        raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
     return result
 
 

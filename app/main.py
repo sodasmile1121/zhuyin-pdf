@@ -53,7 +53,7 @@ FEEDBACK_KINDS = {"zhuyin", "problem", "feature", "other", "copyright", "contact
 LONG_KINDS = {"copyright", "contact"}            # sent from the contact page; may be longer
 LONG_MSG_MIN, LONG_MSG_MAX, LINK_MAX = 10, 5000, 300
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,200}\.[^@\s]{2,30}$")
-FEEDBACK_WORD_MAX, FEEDBACK_READING_MAX = 200, 100
+FEEDBACK_WORD_MAX, FEEDBACK_READING_MAX = 300, 100      # the word field now holds a whole sentence with the wrong character marked
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
 FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
@@ -147,10 +147,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return _error(code, message, status, details, request_id)
 
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
-            return fail("page_selection_invalid", "頁碼的格式看不懂，內容太長了。", 422)
+            return fail("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
-            return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。", 413)
+            return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF", 413)
 
         tmp = tempfile.mkdtemp(prefix="zhuyin_")
         try:
@@ -160,18 +160,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 async for chunk in request.stream():          # check the size while reading; don't trust Content-Length
                     size += len(chunk)
                     if size > cfg.max_file_bytes:
-                        return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。", 413)
+                        return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF", 413)
                     if len(head) < 1024:
                         head += chunk[:1024 - len(head)]
                     f.write(chunk)
             fields["input_bytes"] = size
             if b"%PDF-" not in head:
-                return fail("not_pdf", "這不是 PDF 檔案。請選擇副檔名為 .pdf 的檔案。", 400)
+                return fail("not_pdf", "這不是 PDF 檔案，請選擇副檔名為 .pdf 的檔案", 400)
 
             try:
                 await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
             except asyncio.TimeoutError:
-                return fail("busy", "目前使用的人比較多，請過一分鐘再試一次。", 503)
+                return fail("busy", "目前使用的人比較多，請過一分鐘再試一次", 503)
             try:
                 ip = _client_ip(request, cfg.trust_proxy_header)
 
@@ -184,8 +184,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated)
             except RateLimited as e:
                 resets = e.resets_at.isoformat()
-                msg = ("今天的免費次數用完了，請明天再來（台北時間午夜重置）。" if e.scope == "ip"
-                       else "今天的服務量已經到上限，請明天再來（台北時間午夜重置）。")
+                msg = ("今天的免費次數用完了，請明天再來（台北時間午夜重置）" if e.scope == "ip"
+                       else "今天的服務量已經到上限，請明天再來（台北時間午夜重置）")
                 return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
             except ConvertError as e:
                 if e.code == "scanned_pdf":                      # not a real conversion: don't charge the daily quota
@@ -224,7 +224,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "notes": notes,
             }, headers={"Cache-Control": "no-store"})
         except Exception:
-            return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試。", 500)
+            return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -232,7 +232,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def download(rid: str):
         data = await asyncio.to_thread(storage.read, rid)
         if data is None:
-            return _error("not_found", "找不到這個檔案，可能已經超過 24 小時被刪除了。", 404)
+            return _error("not_found", "找不到這個檔案，可能已經超過 24 小時被刪除了", 404)
         return Response(data, media_type="application/pdf",
                         headers={"Cache-Control": "no-store",
                                  "Content-Disposition": "attachment; filename=\"zhuyin.pdf\"; filename*=UTF-8''%E6%B3%A8%E9%9F%B3%E7%89%88.pdf"})
@@ -255,7 +255,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.get("/contact")
     async def contact():
         """Contact page with a form (posts to /api/feedback). An e-mail address is shown only if the operator configured one."""
-        email = (f'<p class="note">也可以寄信到 <a href="mailto:{html_lib.escape(cfg.contact_email)}">{html_lib.escape(cfg.contact_email)}</a>。</p>'
+        email = (f'<p class="note">也可以寄信到 <a href="mailto:{html_lib.escape(cfg.contact_email)}">{html_lib.escape(cfg.contact_email)}</a></p>'
                  if cfg.contact_email else "")
         html = (PAGES_DIR / "contact.html").read_text(encoding="utf-8").replace("__EMAIL__", email)
         return HTMLResponse(html.replace("__V__", _static_version()), headers={"Cache-Control": "no-cache"})
@@ -265,15 +265,15 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         """User problem reports and suggestions. Collected: kind, content, optional contact, optional error code and browser info. Never files, filenames or IPs."""
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > FEEDBACK_MAX_BODY:
-            return _error("invalid_feedback", "內容太長了，請精簡一點再送出。", 413)
+            return _error("invalid_feedback", "內容太長了，請精簡一點再送出", 413)
         raw = await request.body()
         if len(raw) > FEEDBACK_MAX_BODY:
-            return _error("invalid_feedback", "內容太長了，請精簡一點再送出。", 413)
+            return _error("invalid_feedback", "內容太長了，請精簡一點再送出", 413)
         try:
             data = json.loads(raw)
             assert isinstance(data, dict)
         except Exception:
-            return _error("invalid_feedback", "送出的內容格式不對，請重新整理頁面再試一次。", 400)
+            return _error("invalid_feedback", "送出的內容格式不對，請重新整理頁面再試一次", 400)
 
         def clean(v, limit):
             return _CONTROL.sub("", v).strip()[:limit] if isinstance(v, str) else ""
@@ -289,19 +289,19 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         word, reading = clean(data.get("word"), FEEDBACK_WORD_MAX), clean(data.get("reading"), FEEDBACK_READING_MAX)
         if kind == "zhuyin":                                        # "zhuyin is wrong": must name the character/word; extra detail is optional
             if not word:
-                return _error("invalid_feedback", "請告訴我們是哪個字或哪個詞的注音不對。", 400)
+                return _error("invalid_feedback", "請貼上那一句，並用「」框出有問題的字", 400)
         else:
             word = reading = ""
             if len(message) < msg_min:
-                return _error("invalid_feedback", f"請至少寫 {msg_min} 個字，讓我們知道發生了什麼事。", 400)
+                return _error("invalid_feedback", f"請至少寫 {msg_min} 個字，讓我們知道發生了什麼事", 400)
         if kind == "copyright" and not _EMAIL.match(contact):
-            return _error("invalid_feedback", "請留下你的電子郵件，我們才能回覆你。", 400)
+            return _error("invalid_feedback", "請留下你的電子郵件，我們才能回覆你", 400)
         if len(message) > msg_max:
-            return _error("invalid_feedback", f"內容太長了（上限 {msg_max} 字），請精簡一點。", 400)
+            return _error("invalid_feedback", f"內容太長了（上限 {msg_max} 字），請精簡一點", 400)
         try:
             feedback_limiter.consume(_client_ip(request, cfg.trust_proxy_header))
         except RateLimited as e:
-            return _error("rate_limited", "今天送出的回饋次數太多了，請明天再來。", 429, {"resets_at": e.resets_at.isoformat()})
+            return _error("rate_limited", "今天送出的回饋次數太多了，請明天再來", 429, {"resets_at": e.resets_at.isoformat()})
 
         record = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind, "message": message,
                   "contact": contact, "link": link,
@@ -321,7 +321,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def thumbnail(rid: str):
         data = await asyncio.to_thread(storage.read, rid, "thumb")
         if data is None:
-            return _error("not_found", "找不到縮圖，可能已經超過 24 小時被刪除了。", 404)
+            return _error("not_found", "找不到縮圖，可能已經超過 24 小時被刪除了", 404)
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")

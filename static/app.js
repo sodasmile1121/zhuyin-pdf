@@ -20,15 +20,15 @@ function normalizeSpec(s) {
 }
 function checkPagesFormat(raw) {
   const spec = normalizeSpec(raw);
-  if (!spec) return { ok: false, empty: true, msg: "請輸入要轉換的頁碼，例如 1-5, 8, 10-12。" };
+  if (!spec) return { ok: false, empty: true, msg: "請輸入要轉換的頁碼，例如 1-5, 8, 10-12" };
   const seen = new Set();
   for (const token of spec.split(",")) {
-    if (!/^\d+(-\d+)?$/.test(token)) return { ok: false, msg: `頁碼格式看不懂：「${token || "（空白）"}」。只能有數字、逗號和連字號。` };
+    if (!/^\d+(-\d+)?$/.test(token)) return { ok: false, msg: `頁碼格式看不懂：「${token || "（空白）"}」，只能有數字、逗號和連字號` };
     const [a, b] = token.includes("-") ? token.split("-").map(Number) : [Number(token), Number(token)];
-    if (a > b) return { ok: false, msg: `頁碼範圍顛倒：「${token}」。請寫成「${b}-${a}」。` };
-    if (a < 1) return { ok: false, msg: "頁碼要從 1 開始。" };
+    if (a > b) return { ok: false, msg: `頁碼範圍顛倒：「${token}」，請寫成「${b}-${a}」` };
+    if (a < 1) return { ok: false, msg: "頁碼要從 1 開始" };
     for (let p = a; p <= b && seen.size <= MAX_PAGES; p++) seen.add(p);
-    if (seen.size > MAX_PAGES) return { ok: false, msg: `你選了超過 ${MAX_PAGES} 頁，一次最多轉換 ${MAX_PAGES} 頁。` };
+    if (seen.size > MAX_PAGES) return { ok: false, msg: `你選了超過 ${MAX_PAGES} 頁，一次最多轉換 ${MAX_PAGES} 頁` };
   }
   return { ok: true, count: seen.size, list: [...seen].sort((a, b) => a - b) };
 }
@@ -44,7 +44,7 @@ function refresh() {
     const showErr = !r.ok && !r.empty;
     input.classList.toggle("bad", showErr);
     msg.classList.toggle("bad", showErr);
-    msg.textContent = r.ok ? `會轉換 ${r.count} 頁。` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍。" : r.msg);
+    msg.textContent = r.ok ? `會轉換 ${r.count} 頁` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍" : r.msg);
   }
   $("go").disabled = !(chosen && pagesOk) || $("go").dataset.busy === "1";
 }
@@ -60,7 +60,7 @@ function setFile(f) {
     $("file-label").textContent = f.name;
     $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`;
     if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
-      $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB。請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`;
+      $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB，請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`;
       $("partial").checked = true;
     }
   }
@@ -72,7 +72,7 @@ function showError(err) {
   if (err.request_id) lastRequestId = err.request_id;
   show("status", false);
   $("go").dataset.busy = "0";
-  $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試。";
+  $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試";
   const wish = $("scan-wish");
   wish.hidden = err.code !== "scanned_pdf";
   wish.disabled = false;
@@ -102,7 +102,7 @@ function showResult(body) {
   const thumb = $("thumb");
   if (body.thumbnail_url) { thumb.src = body.thumbnail_url; thumb.hidden = false; } else { thumb.hidden = true; }
   const n = body.source_pages.length;
-  $("result-text").textContent = `轉換了原檔的 ${n} 頁，輸出共 ${body.output_pages} 頁。`;
+  $("result-text").textContent = `轉換了原檔的 ${n} 頁，輸出共 ${body.output_pages} 頁`;
   const notes = [];
   if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
@@ -122,7 +122,7 @@ function loadPdfLib() {
     const s = document.createElement("script");
     s.src = "/static/vendor/pdf-lib.min.js";
     s.onload = resolve;
-    s.onerror = () => reject({ message: "載入切頁工具失敗，請重新整理頁面再試一次。" });
+    s.onerror = () => reject({ message: "載入切頁工具失敗，請重新整理頁面再試一次" });
     document.head.appendChild(s);
   });
 }
@@ -134,14 +134,14 @@ async function slicePages(file, spec) {
   try {
     src = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()));
   } catch (e) {
-    if (/encrypt/i.test(String(e && e.message))) throw { message: "這份 PDF 有密碼保護，請先解除密碼再上傳。" };
-    throw { message: "這個檔案在瀏覽器裡打不開，沒辦法先切出頁面。可能不是 PDF 或已經損壞。" };
+    if (/encrypt/i.test(String(e && e.message))) throw { message: "這份 PDF 有密碼保護，請先解除密碼再上傳" };
+    throw { message: "這個檔案在瀏覽器裡打不開，沒辦法先切出頁面，可能不是 PDF 或已經損壞" };
   }
   const total = src.getPageCount();
   const r = checkPagesFormat(spec);
   if (!r.ok) throw { message: r.msg };
   const bad = r.list.find((p) => p > total);
-  if (bad) throw { message: `頁碼超出範圍：這份 PDF 只有 ${total} 頁，但你選了第 ${bad} 頁。` };
+  if (bad) throw { message: `頁碼超出範圍：這份 PDF 只有 ${total} 頁，但你選了第 ${bad} 頁` };
   const out = await PDFDocument.create();
   (await out.copyPages(src, r.list.map((p) => p - 1))).forEach((p) => out.addPage(p));
   const bytes = await out.save();
@@ -157,7 +157,7 @@ async function convert() {
   track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576 });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
-      showError({ message: `整個檔案超過 ${MAX_MB} MB 的上限。請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF。` });
+      showError({ message: `整個檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF` });
       return;
     }
     $("go").dataset.busy = "1";
@@ -175,7 +175,7 @@ async function convert() {
     }
     if (body.size > MAX_MB * 1048576) {
       $("go").dataset.busy = "0";
-      showError({ message: `你選的頁面本身就超過 ${MAX_MB} MB（${(body.size / 1048576).toFixed(1)} MB），請少選幾頁，或先壓縮 PDF。` });
+      showError({ message: `你選的頁面本身就超過 ${MAX_MB} MB（${(body.size / 1048576).toFixed(1)} MB），請少選幾頁，或先壓縮 PDF` });
       return;
     }
   }
@@ -195,7 +195,7 @@ function upload(file, pagesParam, pageMap) {
   xhr.setRequestHeader("Content-Type", "application/pdf");
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = Math.round(e.loaded / e.total * 100); text.textContent = `上傳中 ${bar.value}%`; } };
   xhr.upload.onload = () => { bar.classList.add("indeterminate"); text.textContent = "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"; };
-  xhr.onerror = () => showError({ message: "網路連線中斷了，請檢查網路後再試一次。" });
+  xhr.onerror = () => showError({ message: "網路連線中斷了，請檢查網路後再試一次" });
   xhr.onload = () => {
     $("go").dataset.busy = "0";
     let resp = null;
@@ -208,7 +208,7 @@ function upload(file, pagesParam, pageMap) {
         resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
       }
       showResult(resp); refresh();
-    } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試。" });
+    } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試" });
   };
   xhr.send(file);
 }
@@ -244,7 +244,7 @@ function fbSyncKind() {
   const z = fbKind() === "zhuyin";
   $("fb-zhuyin").hidden = !z;
   fb.msg.rows = z ? 2 : 4;
-  fb.msg.placeholder = z ? "補充說明（選填）" : "想說的話";
+  fb.msg.placeholder = z ? "補充說明（選填，例如你覺得該怎麼念）" : "想說的話";
 }
 function fbOpen() {
   $("fb-done").hidden = true; fb.form.hidden = false; fb.err.hidden = true;
@@ -260,10 +260,10 @@ async function fbSubmit(e) {
   e.preventDefault();
   fb.err.hidden = true;
   const kind = fbKind(), message = fb.msg.value.trim(), word = $("fb-word").value.trim();
-  if (kind === "zhuyin" && !word) { fbError("請告訴我們是哪個字或哪個詞的注音不對。"); $("fb-word").focus(); return; }
-  if (kind !== "zhuyin" && message.length < 5) { fbError("請至少寫 5 個字，讓我們知道發生了什麼事。"); fb.msg.focus(); return; }
+  if (kind === "zhuyin" && !word) { fbError("請貼上那一句，並用「」框出有問題的字"); $("fb-word").focus(); return; }
+  if (kind !== "zhuyin" && message.length < 5) { fbError("請至少寫 5 個字，讓我們知道發生了什麼事"); fb.msg.focus(); return; }
   const body = { kind, message, contact: $("fb-contact").value.trim(), website: $("fb-website").value };
-  if (kind === "zhuyin") { body.word = word; body.reading = $("fb-reading").value.trim(); }
+  if (kind === "zhuyin") { body.word = word; }
   if ($("fb-ctx").checked) { body.error_code = lastErrorCode; body.request_id = lastRequestId; body.ua = navigator.userAgent; }
   fb.send.disabled = true;
   try {
@@ -271,13 +271,13 @@ async function fbSubmit(e) {
     const resp = await r.json().catch(() => ({}));
     if (r.ok) {
       fb.form.hidden = true; $("fb-done").hidden = false;
-      fb.msg.value = ""; $("fb-contact").value = ""; $("fb-word").value = ""; $("fb-reading").value = "";
+      fb.msg.value = ""; $("fb-contact").value = ""; $("fb-word").value = "";
       setTimeout(fbClose, 1600);                       // after sending, the thank-you screen stays briefly and then closes itself
     } else {
-      fbError((resp.error && resp.error.message) || "送出失敗，請稍後再試。");
+      fbError((resp.error && resp.error.message) || "送出失敗，請稍後再試");
     }
   } catch (err) {
-    fbError("網路連線中斷了，請檢查網路後再試一次。");
+    fbError("網路連線中斷了，請檢查網路後再試一次");
   } finally {
     fb.send.disabled = false;
   }

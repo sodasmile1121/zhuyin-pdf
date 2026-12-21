@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>注音 PDF：把現成的 PDF 變成注音閱讀版</title>
-  <meta name="description" content="上傳 PDF，每一頁整理成圖在上、注音文字在下的閱讀版。免註冊、免費。">
+  <meta name="description" content="上傳 PDF，每一頁整理成圖在上、注音文字在下的閱讀版，免註冊、免費">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233e6b55'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white' font-family='serif'%3E注%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css?v=__V__">
 __UMAMI__
@@ -13,7 +13,7 @@ __UMAMI__
   <main>
     <header class="head">
       <h1 class="logo" aria-label="注音 PDF"><span class="logo-in" aria-hidden="true">注<span class="zy"><span class="zy-col"><i>ㄓ</i><i>ㄨ</i></span><span class="zy-t">ˋ</span></span>音<span class="zy"><span class="zy-col"><i>ㄧ</i><i>ㄣ</i></span></span> PDF</span></h1>
-      <p class="lead">上傳 PDF，把每一頁整理成圖在上、注音文字在下的閱讀版。</p>
+      <p class="lead">上傳 PDF，把每一頁整理成圖在上、注音文字在下的閱讀版</p>
     </header>
 
     <section class="card" aria-label="轉換">
@@ -32,7 +32,7 @@ __UMAMI__
       <div id="pages-box" class="pages-box" hidden>
         <label for="pages" class="field-label">打算轉換第幾頁？（原 PDF 的頁碼）</label>
         <input type="text" id="pages" placeholder="例如：1-5, 8, 10-12" autocomplete="off" aria-describedby="pages-msg">
-        <p class="field-msg" id="pages-msg" aria-live="polite">可以用逗號分開多段，用連字號表示範圍。</p>
+        <p class="field-msg" id="pages-msg" aria-live="polite">可以用逗號分開多段，用連字號表示範圍</p>
         <div id="chips" class="chips"></div>
       </div>
 
@@ -58,14 +58,16 @@ __UMAMI__
           <p id="result-text" class="result-text"></p>
           <p id="result-note" class="result-note" hidden></p>
           <a id="download" class="btn" href="#" download>下載注音版 PDF</a>
-          <p class="result-warn">破音字可能有少數錯誤，請家長或老師確認。</p>
-          <p class="result-small">下載連結 24 小時內有效，之後檔案會自動刪除。</p>
+        </div>
+        <div class="result-foot">
+          <p class="result-warn">破音字可能有少數錯誤，請家長或老師確認</p>
+          <p class="result-small">下載連結 24 小時內有效，之後檔案會自動刪除</p>
         </div>
       </div>
     </section>
 
-    <p class="foot">檔案只用來轉換，24 小時後自動刪除。</p>
-    <p class="foot foot-links">上傳即表示你有權使用這份內容，並同意<a href="/legal">使用條款與隱私說明</a>。<br><a href="__SOURCE__" rel="noopener">原始碼（AGPL-3.0）</a> ・ <a href="/contact">聯絡我們</a></p>
+    <p class="foot">檔案只用來轉換，24 小時後自動刪除</p>
+    <p class="foot foot-links">上傳即表示你有權使用這份內容，並同意<a href="/legal">使用條款與隱私說明</a><br><a href="__SOURCE__" rel="noopener">原始碼（AGPL-3.0）</a> ・ <a href="/contact">聯絡我們</a></p>
   </main>
 
   <button id="fb-open" class="fb-fab" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fb-panel">
@@ -88,20 +90,20 @@ __UMAMI__
       </fieldset>
 
       <div id="fb-zhuyin" hidden>
-        <input type="text" id="fb-word" maxlength="200" placeholder="哪個字或詞（可貼一小段句子）" aria-label="哪個字或詞">
-        <input type="text" id="fb-reading" maxlength="100" placeholder="正確讀音（注音、拼音、第幾聲都可以）" aria-label="正確讀音">
+        <input type="text" id="fb-word" maxlength="300" placeholder="哪一句的哪個字？" aria-label="哪一句的哪個字" aria-describedby="fb-word-hint">
+        <p class="fb-hint" id="fb-word-hint">貼上那一句，用「」框出有問題的字，例如：他很「喜」歡這裡</p>
       </div>
 
       <textarea id="fb-message" rows="4" maxlength="2000" placeholder="想說的話" aria-label="內容"></textarea>
       <input type="text" id="fb-contact" maxlength="200" placeholder="聯絡方式（選填）" aria-label="聯絡方式（選填）">
       <input type="text" id="fb-website" class="fb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <label class="fb-check" title="會附上：網頁錯誤碼、這次轉換的請求編號、瀏覽器版本。不會附上你的檔案或檔名。"><input type="checkbox" id="fb-ctx" checked><span>附上網頁錯誤碼與瀏覽器資訊</span></label>
+      <label class="fb-check" title="會附上：網頁錯誤碼、這次轉換的請求編號、瀏覽器版本，不會附上你的檔案或檔名"><input type="checkbox" id="fb-ctx" checked><span>附上網頁錯誤碼與瀏覽器資訊</span></label>
       <p id="fb-error" class="fb-error" role="alert" hidden></p>
       <button type="submit" id="fb-send" class="fb-primary">送出</button>
     </form>
     <div id="fb-done" class="fb-done" hidden>
       <p class="fb-done-title">謝謝你！</p>
-      <p>我們收到了。</p>
+      <p>我們收到了</p>
     </div>
   </section>
   <script src="/static/app.js?v=__V__"></script>

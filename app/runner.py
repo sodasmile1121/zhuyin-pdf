@@ -23,13 +23,13 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str]) -> None:
         try:
             doc = fitz.open(in_path)
         except Exception:
-            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞。", {}))
+            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞", {}))
             return
         if doc.is_encrypted or doc.needs_pass:
-            conn.send(("error", "encrypted", "這份 PDF 有密碼保護，請先解除密碼再上傳。", {}))
+            conn.send(("error", "encrypted", "這份 PDF 有密碼保護，請先解除密碼再上傳", {}))
             return
         if not doc.is_pdf or len(doc) == 0:
-            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞。", {}))
+            conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞", {}))
             return
         total = len(doc)
         doc.close()
@@ -43,7 +43,7 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str]) -> None:
     except ScannedPdfError as e:
         conn.send(("error", "scanned_pdf", str(e), {}))
     except BaseException:
-        conn.send(("error", "server_error", "轉換時發生了預期之外的錯誤，請稍後再試。", {}))
+        conn.send(("error", "server_error", "轉換時發生了預期之外的錯誤，請稍後再試", {}))
     finally:
         conn.close()
 
@@ -55,11 +55,11 @@ _STATUS = {"corrupt_pdf": 400, "encrypted": 400, "page_selection_invalid": 422, 
 def _recv(parent, proc, deadline: float):
     remaining = deadline - time.monotonic()
     if remaining <= 0 or not parent.poll(remaining):
-        raise ConvertError("timeout", "這份檔案處理太久了，已經中止。請試著只轉換部分頁面。", 504)
+        raise ConvertError("timeout", "這份檔案處理太久了，已經中止，請試著只轉換部分頁面", 504)
     try:
         msg = parent.recv()
     except EOFError:                                  # The child exited unexpectedly (e.g. killed by the OS)
-        raise ConvertError("corrupt_pdf", "這個檔案無法處理，可能已經損壞。", 400)
+        raise ConvertError("corrupt_pdf", "這個檔案無法處理，可能已經損壞", 400)
     if msg[0] == "error":
         raise ConvertError(msg[1], msg[2], _STATUS.get(msg[1], 400), msg[3])
     return msg

@@ -79,15 +79,17 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .error-body { min-width: 0; }
 .link-btn { margin-top: 8px; padding: 6px 12px; border-radius: 2px; border: 1px solid currentColor; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .link-btn:disabled { opacity: .7; cursor: default; }
-.result { display: flex; gap: 22px; align-items: center; padding: 18px; border-radius: 2px; background: var(--green-soft); border: 1px solid var(--line); }
+.result { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 18px; border-radius: 2px; background: var(--green-soft); border: 1px solid var(--line); }
 .thumb { flex: none; width: 150px; max-width: 38%; height: auto; border: 1px solid var(--line); background: #fff; }
 .result-body { flex: 1; }
 .result-title { font-family: var(--serif); font-size: 1.3rem; font-weight: 700; color: var(--green-dark); }
 .result-text { color: var(--muted); font-size: .92rem; margin: 2px 0 6px; }
 .result-note { display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 2px; }
 .result .btn { margin-top: 8px; }
-.result-warn { margin-top: 12px; font-weight: 500; color: #6d530c; font-size: .92rem; }
+.result-foot { flex: 0 0 100%; text-align: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
 .result-small { margin-top: 2px; font-size: .82rem; color: var(--muted); }
+@media (min-width: 561px) { .result-warn, .result-small { white-space: nowrap; } }
 
 /* Footer */
 .foot { text-align: center; margin-top: 20px; color: var(--muted); font-size: .82rem; line-height: 1.7; }
@@ -174,3 +176,4 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .sheet { overflow-wrap: anywhere; }
+.fb-hint { margin: -4px 0 10px; font-size: .8rem; color: var(--muted); }
