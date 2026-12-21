@@ -228,3 +228,15 @@ class UmamiTest(unittest.TestCase):
         r = self.client(umami_website_id='"><script>alert(1)</script>').get("/")
         self.assertNotIn("alert(1)", r.text)
         self.assertNotIn("umami.is", r.text)
+
+
+class CspTest(unittest.TestCase):
+    def test_csp_allows_the_hosts_the_umami_script_uses(self):
+        """The Umami Cloud script loads from cloud.umami.is and posts to gateway.umami.is (checked against the live script)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        csp = TestClient(create_app(Settings(storage_dir=tmp.name, mp_start="fork"))).get("/").headers["content-security-policy"]
+        script_src = [d for d in csp.split(";") if d.strip().startswith("script-src")][0]
+        connect_src = [d for d in csp.split(";") if d.strip().startswith("connect-src")][0]
+        self.assertIn("https://cloud.umami.is", script_src)
+        self.assertIn("https://gateway.umami.is", connect_src)

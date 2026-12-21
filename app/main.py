@@ -117,7 +117,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' https://cloud.umami.is; connect-src 'self' https://cloud.umami.is "
-            "https://api-gateway.umami.dev; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'")
+            "https://gateway.umami.is; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'")
         return response
 
     @app.get("/healthz")
