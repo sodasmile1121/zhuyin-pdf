@@ -17,7 +17,8 @@ gcloud config set project $PROJECT
 
 ## 0. Budget alert FIRST (before anything that costs money)
 
-Budgets only **alert**; they do not stop spending. The real brakes are step 6's `--max-instances`, the daily limits,
+Budgets alert by default and do not stop spending on their own (the console also offers an optional "spend cap" feature; its
+behaviour has not been evaluated here). The real brakes are step 6's `--max-instances`, the daily limits,
 and the page/file limits in the app.
 
 ```sh
@@ -78,15 +79,18 @@ The app refuses to start in production unless the safety settings below are pres
 
 ```sh
 gcloud run deploy zhuyin-pdf --source . --region $REGION --service-account $SA_EMAIL \
-  --allow-unauthenticated --min-instances 0 --max-instances 2 \
+  --allow-unauthenticated --min-instances 0 --max-instances 3 \
   --memory 2Gi --cpu 2 --concurrency 4 --timeout 120 \
-  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=10,ZHUYIN_DAILY_LIMIT_GLOBAL=150 \
+  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=10,ZHUYIN_DAILY_LIMIT_GLOBAL=300 \
   --set-secrets ZHUYIN_IP_SECRET=zhuyin-ip-secret:latest,ZHUYIN_PURGE_TOKEN=zhuyin-purge-token:latest
 ```
 
 All variables go in ONE `--set-env-vars` flag (gcloud keeps only the last of repeated flags).
 
-The two daily limits (10 per IP, 150 per site) and `--max-instances 2` were chosen by the author as a conservative start; review the real bill after the first one or two months before loosening them.
+Launch limits: 10 conversions per IP per day, 300 per site per day, `--max-instances 3`. These were chosen while
+running on the Google Cloud free-trial credit (which is itself a spending ceiling). **When the trial ends or the account is
+upgraded to paid, review them**: a more conservative start was 2 instances and 150 per day. They can be changed without a
+rebuild, e.g. `gcloud run services update zhuyin-pdf --region $REGION --max-instances 2 --update-env-vars ZHUYIN_DAILY_LIMIT_GLOBAL=150`.
 `--allow-unauthenticated` is required because the site is public.
 
 ## 7. Hourly purge (scale-to-zero means the in-process loop may not be running)
