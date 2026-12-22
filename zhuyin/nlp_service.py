@@ -66,8 +66,10 @@ def apply_fixed_readings(page: str, chars_zy: List[str]) -> None:
 def apply_taiwan_readings(page: str, chars_zy: List[str]) -> None:
     """chars_zy has the same length as page ('' for non-Chinese characters); applies the Taiwan readings table in place."""
     for rule in TAIWAN_RULES.get("word_rules", []):
+        only_when = rule.get("only_when")
         for s, _, _ in _word_spans(page, [rule["word"]]):
-            chars_zy[s + rule["index"]] = rule["zy"]
+            if only_when is None or chars_zy[s + rule["index"]] in only_when:
+                chars_zy[s + rule["index"]] = rule["zy"]
 
 
 def get_pinyin(text: List[str]) -> List[List[Dict[str, str]]]:

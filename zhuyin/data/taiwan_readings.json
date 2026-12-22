@@ -1,5 +1,5 @@
 {
-  "_note": "Taiwan readings table. When pypinyin (simplified dictionary) gives the mainland reading, it is overridden here with the Taiwan reading. To extend, just add entries; no code change needed. 差 meaning 'difference' is read ㄔㄚ in Taiwan (差不多, 差很多, 差太多, 差得多, 差一點, 差點).",
+  "_note": "Taiwan readings table. When pypinyin (simplified dictionary) gives the mainland reading, it is overridden here with the Taiwan reading. To extend, just add entries; no code change needed. 差 meaning 'difference' is read ㄔㄚ in Taiwan (差不多, 差很多, 差太多, 差得多, 差一點, 差點). A rule may carry \"only_when\": a list of readings; it then replaces the reading only if the current one is in the list.",
   "word_rules": [
     {
       "word": "差不多",
@@ -60,6 +60,81 @@
       "index": 0,
       "zy": "ㄇㄛˊ",
       "_source": "confirmed by the author; MOE concise edition: 模樣 ㄇㄛˊ ㄧㄤˋ"
+    },
+    {
+      "word": "績",
+      "index": 0,
+      "zy": "ㄐㄧ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄐㄧ"
+    },
+    {
+      "word": "跡",
+      "index": 0,
+      "zy": "ㄐㄧ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄐㄧ"
+    },
+    {
+      "word": "蹟",
+      "index": 0,
+      "zy": "ㄐㄧ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄐㄧ"
+    },
+    {
+      "word": "馴",
+      "index": 0,
+      "zy": "ㄒㄩㄣˊ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄒㄩㄣˊ"
+    },
+    {
+      "word": "槓",
+      "index": 0,
+      "zy": "ㄍㄤˋ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄍㄤˋ"
+    },
+    {
+      "word": "桿",
+      "index": 0,
+      "zy": "ㄍㄢˇ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄍㄢˇ"
+    },
+    {
+      "word": "髒",
+      "index": 0,
+      "zy": "ㄗㄤ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄗㄤ"
+    },
+    {
+      "word": "籲",
+      "index": 0,
+      "zy": "ㄩˋ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄩˋ"
+    },
+    {
+      "word": "餾",
+      "index": 0,
+      "zy": "ㄌㄧㄡˋ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄌㄧㄡˋ"
+    },
+    {
+      "word": "紮",
+      "index": 0,
+      "zy": "ㄓㄚˊ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄓㄚˊ"
+    },
+    {
+      "word": "僕",
+      "index": 0,
+      "zy": "ㄆㄨˊ",
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): single reading ㄆㄨˊ"
+    },
+    {
+      "word": "乾",
+      "index": 0,
+      "zy": "ㄍㄢ",
+      "only_when": [
+        "ㄍㄢˋ"
+      ],
+      "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): reads ㄍㄢ or ㄑㄧㄢˊ (乾坤, 乾隆); only the wrong ㄍㄢˋ is replaced, so ㄑㄧㄢˊ is kept"
     }
   ]
 }

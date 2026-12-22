@@ -73,7 +73,7 @@ Executed in this order:
    - Protected words: 著作、著名、顯著、名著、原著、巨著、土著、著稱、卓著、昭著、編著、專著
    - **"論著" was removed** (it wrongly hit "討論著" and "談論著")
 3. **pypinyin on whole segments** (segments split at punctuation, so phrase-level judgement works)
-4. **Taiwan readings table** `taiwan_readings.json`: "差" meaning "difference" -> ㄔㄚ (差不多、差點、差一點、差很多、差太多、差得多); the 傍 of 傍晚 -> ㄅㄤ; "夕" -> ㄒㄧˋ; the 著 of 著急 -> ㄓㄠ; "髮" -> ㄈㄚˇ; the 模 of 模樣 -> ㄇㄛˊ. Extend by adding entries; the later ones came from user reports and were checked against the MOE dictionary
+4. **Taiwan readings table** `taiwan_readings.json`: "差" meaning "difference" -> ㄔㄚ (差不多、差點、差一點、差很多、差太多、差得多); the 傍 of 傍晚 -> ㄅㄤ; "夕" -> ㄒㄧˋ; the 著 of 著急 -> ㄓㄠ; "髮" -> ㄈㄚˇ; the 模 of 模樣 -> ㄇㄛˊ. A systematic check of every character OpenCC changes (2026-12-22, approved by the author, verified against the MOE concise dictionary) added single-character entries: 績, 跡, 蹟 -> ㄐㄧ; 馴 -> ㄒㄩㄣˊ; 槓 -> ㄍㄤˋ; 桿 -> ㄍㄢˇ; 髒 -> ㄗㄤ; 籲 -> ㄩˋ; 餾 -> ㄌㄧㄡˋ; 紮 -> ㄓㄚˊ; 僕 -> ㄆㄨˊ; and 乾 -> ㄍㄢ **only when the reading is the wrong ㄍㄢˋ** (an entry may carry `only_when`; 乾坤 and 乾隆 keep ㄑㄧㄢˊ). Extend by adding entries; the later ones came from user reports and were checked against the MOE dictionary
 5. **Fixed-readings word table** `fixed_readings.json`: words pypinyin gets wrong; the reading of the whole word is specified directly (`zy` corresponds to the word character by character, `null` means leave alone). Currently: 處理 -> ㄔㄨˇ ㄌㄧˇ; 這種/那種/哪種 -> 種 ㄓㄨㄥˇ; 睡不著/找不著 -> 著 ㄓㄠˊ; 大夫 -> ㄉㄞˋ ˙ㄈㄨ; 隻 -> ㄓ (OpenCC turns 隻 into 只, which pypinyin reads ㄓˇ)
    - **Kept separate from `taiwan_readings.json`**: the Taiwan table holds cross-strait reading differences (the mainland reading is right, Taiwan differs); this one holds pypinyin errors (unrelated to the strait, e.g. 處理 is chǔlǐ on the mainland too). Keeping them apart shows which entries are Taiwan-specific and which are fixes, and stops the Taiwan table from becoming a junk drawer
    - Every entry carries a `_source`; **words may be added only from the dev sets (06, 07, 08) or user reports, never from errors on the 09 final validation set**
@@ -253,7 +253,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 
