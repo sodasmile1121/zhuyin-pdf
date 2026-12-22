@@ -135,6 +135,15 @@
         "ㄍㄢˋ"
       ],
       "_source": "MOE concise edition, checked 2026-12-22 (OpenCC turns this character into a simplified one that pypinyin reads differently): reads ㄍㄢ or ㄑㄧㄢˊ (乾坤, 乾隆); only the wrong ㄍㄢˋ is replaced, so ㄑㄧㄢˊ is kept"
+    },
+    {
+      "word": "場",
+      "index": 0,
+      "zy": "ㄔㄤˇ",
+      "only_when": [
+        "ㄔㄤˊ"
+      ],
+      "_source": "MOE concise edition, checked 2026-12-22: 場 has only ㄔㄤˇ (a measure word for activities: 一場電影; in Taiwan also 一場雨, 一場夢); the mainland ㄔㄤˊ is replaced"
     }
   ]
 }

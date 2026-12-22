@@ -93,7 +93,14 @@ Executed in this order:
 9. **"背" meaning to carry on the back -> ㄅㄟ** (`zhuyin/bei_carry.py`; approved by the author 2026-12-22; the MOE concise dictionary lists ㄅㄟ and ㄅㄟˋ): a "背" that pypinyin read as ㄅㄟˋ becomes ㄅㄟ when followed, directly or after 著 / 起, by 書包, 背包, 包包, 行李, 書袋, 水壺, 籃子 or 竹簍 (小熊背著書包). Other uses stay ㄅㄟˋ (背後, 背景, 背誦, 背叛, 背著手). People are deliberately not included (背著媽媽走 and 背著媽媽偷偷出門 look alike)
 10. **Reduplicated kinship terms -> second character neutral** (`zhuyin/kin_terms.py`; approved by the author 2026-12-22): 媽媽, 爸爸, 哥哥, 姐姐, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 公公, 婆婆, 姑姑, 叔叔, 伯伯, 舅舅, 嬸嬸, 嫂嫂, 太太 (the MOE concise dictionary was checked for 媽媽, 爸爸, 哥哥, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 伯伯, 太太). Not included: 星星 (the dictionary lists both readings), ordinary reduplications (慢慢, 天天, 看看), 寶寶 and 娃娃, and the idiom 婆婆媽媽 (an AABB adjective that keeps its tones)
 11. **Context rules for 還, 長, 了** (`zhuyin/context_rules.py`; approved by the author 2026-12-22): 還 at the end of a clause (記得還, 要還) or before 了 + end of clause (借的書還了) -> ㄏㄨㄢˊ (還是, 還有, 他還在 stay ㄏㄞˊ); 長 after 很 好 太 真 最 更 特, unless followed by a growth word (大 高 出 成 ...), and 又長又 -> ㄔㄤˊ (很長, 太長了, 又長又寬; 長大, 好好長大, 又長了一歲 stay ㄓㄤˇ); the 了 of "V不了" -> ㄌㄧㄠˇ (吃不了). Also in the word tables: 種子 -> ㄓㄨㄥˇ ㄗˇ (MOE), 不得了 -> ㄅㄨˋ ㄉㄜˊ ㄌㄧㄠˇ; and verb 數 before 日子, 星星, 羊, 鈔票, 硬幣, 銅板, 糖果, 珠子, 石頭 -> ㄕㄨˇ
-12. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
+12. **More verb and measure-word readings** (`zhuyin/context_rules.py`, the word tables and `tone_sandhi.py`; author's list 2026-12-22, checked against the MOE concise dictionary):
+    - 種 as a verb (to plant) -> ㄓㄨㄥˋ: before 著 了 過 下 在 出 起 滿 進 or a planted thing (種花, 種菜, 河邊種著花), and 播種; after a numeral or determiner (兩種花, 這種, 各種, 一種, 每種) it is the noun "kind" -> ㄓㄨㄥˇ (pypinyin got 兩種花 / 三種花 / 幾種花 wrong). 種子 ㄓㄨㄥˇ ㄗˇ. 多種花 is left to pypinyin (it can mean either)
+    - 調 meaning to adjust -> ㄊㄧㄠˊ before 高 低 大 小 快 慢 亮 暗 and in 調得低 (調整, 調節, 調味 were already right); 調動, 調查, 音調 stay ㄉㄧㄠˋ
+    - 得 after more change verbs (變得更好, 調得低, 換得很快, 轉得快, 表現得) and colour / taste adjectives is neutral (the verb and adjective character lists in `de_rules.py` were extended)
+    - A一A with a measure word follows the normal sandhi (一盞一盞 -> ㄧˋ, 一朵一朵, 一根一根): more measure words were added to `MEASURE_WORDS`; verbs keep the neutral 一 (看一看)
+    - 場 -> ㄔㄤˇ always (the MOE concise dictionary has only ㄔㄤˇ: 一場音樂會, 一場雨, 一場夢; the mainland ㄔㄤˊ is replaced)
+    - 一會兒 -> ㄧˋ ㄏㄨㄟˇ ㄦ˙ (MOE: ㄧ ㄏㄨㄟˇ ㄦ; 會 is third tone, so 一 becomes ㄧˋ)
+13. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
    - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; 差不多 -> ˙ㄅㄨ. **A不A is no special case** (changed by the author 2026-12-22; earlier it was ˙ㄅㄨ): 好不好 -> ㄏㄠˇ ㄅㄨˋ ㄏㄠˇ, 是不是 -> ㄕˋ ㄅㄨˊ ㄕˋ; the 07 answer key was changed to match
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
    - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
@@ -261,7 +268,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_more_readings.py` (種, 調, 場, 一會兒 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 

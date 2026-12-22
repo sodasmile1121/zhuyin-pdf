@@ -48,3 +48,47 @@ def apply_le_liao(page: str, chars_zy: List[str]) -> None:
         if c == "了" and i >= 2 and page[i - 1] == "不" and chars_zy[i] == "ㄌㄜ˙" \
                 and (page[i - 2] in DE_VERB_CHARS or page[i - 2] in DE_ADJ_CHARS):
             chars_zy[i] = "ㄌㄧㄠˇ"
+
+
+# ---- 種 as a verb (to plant) is ㄓㄨㄥˋ; as a noun / measure word (種類, 一種, 這種, 各種, 種子) it is ㄓㄨㄥˇ ----
+ZHONG_OBJECTS = ("樹", "花", "菜", "田", "地", "稻", "瓜", "豆", "草", "果", "玉米", "蔬", "麥", "藥", "菇", "芽", "苗", "秧", "蓮", "竹", "蔥", "薑", "蒜", "番茄", "馬鈴薯", "水果", "作物")
+ZHONG_AFTER = set("著了過下在出起滿進")
+ZHONG_NOUN_BEFORE = set("這那哪各每某多幾同異別一二兩三四五六七八九十百千萬")      # 這種, 各種, 一種, 多種 ... are the noun / measure word
+
+
+def apply_zhong_verb(page: str, chars_zy: List[str]) -> None:
+    """種 followed by 著 了 過 下 在 出 起 滿 進 or by something planted (樹 花 菜 田 ...) is the verb ㄓㄨㄥˋ; so is 播種.
+    Skipped after a determiner or numeral (這種花, 各種顏色, 一種), where 種 is the noun."""
+    for i, c in enumerate(page):
+        if c != "種" or chars_zy[i] != "ㄓㄨㄥˇ":
+            continue
+        prev = page[i - 1] if i else ""
+        if prev in ZHONG_NOUN_BEFORE:
+            continue
+        nxt, rest = page[i + 1:i + 2], page[i + 1:]
+        if nxt in ZHONG_AFTER or rest.startswith(ZHONG_OBJECTS) or (prev == "播" and nxt != "子"):
+            chars_zy[i] = "ㄓㄨㄥˋ"
+
+
+def fix_zhong_noun(page: str, chars_zy: List[str]) -> None:
+    """The opposite mistake: pypinyin reads 種 as ㄓㄨㄥˋ after a numeral or determiner when a plant word follows (兩種花, 三種花, 幾種花, 每種花),
+    but there it is the measure word "kind": ㄓㄨㄥˇ. ("多" is left out: 多種花 can mean either.)"""
+    for i, c in enumerate(page):
+        if c == "種" and i > 0 and chars_zy[i] == "ㄓㄨㄥˋ" and page[i - 1] in ZHONG_NOUN_BEFORE and page[i - 1] != "多" \
+                and page[i + 1:i + 2] not in ZHONG_AFTER:
+            chars_zy[i] = "ㄓㄨㄥˇ"
+
+
+# ---- 調 meaning to adjust is ㄊㄧㄠˊ (調整, 調節, 調味); to transfer / the tune of is ㄉㄧㄠˋ (調動, 調查, 音調) ----
+TIAO_ADJUST_NEXT = "高低大小快慢亮暗"
+TIAO_ADJUST_AFTER_DE = "高低大小快慢亮暗好準對輕重細"
+
+
+def apply_tiao_adjust(page: str, chars_zy: List[str]) -> None:
+    """調 followed by 高 低 大 小 快 慢 亮 暗, or by 得 + one of these (調得低), is "to adjust": ㄊㄧㄠˊ."""
+    for i, c in enumerate(page):
+        if c != "調" or chars_zy[i] != "ㄉㄧㄠˋ":
+            continue
+        rest = page[i + 1:i + 3]
+        if rest[:1] in TIAO_ADJUST_NEXT and rest[:1] != "" or (rest[:1] == "得" and rest[1:2] in TIAO_ADJUST_AFTER_DE and rest[1:2] != ""):
+            chars_zy[i] = "ㄊㄧㄠˊ"

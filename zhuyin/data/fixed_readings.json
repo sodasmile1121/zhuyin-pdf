@@ -90,6 +90,15 @@
         "ㄌㄧㄠˇ"
       ],
       "_source": "author 2026-12-22: 了 in 不得了 is ㄌㄧㄠˇ (pypinyin gives ㄌㄜ˙)"
+    },
+    {
+      "word": "一會兒",
+      "zy": [
+        null,
+        "ㄏㄨㄟˇ",
+        null
+      ],
+      "_source": "MOE concise edition, checked 2026-12-22: 一會兒 ㄧ ㄏㄨㄟˇ ㄦ; 會 is third tone, so 一 becomes ㄧˋ (tone sandhi); 兒 keeps the system's usual neutral tone"
     }
   ]
 }

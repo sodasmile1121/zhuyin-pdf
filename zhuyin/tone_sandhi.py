@@ -11,7 +11,7 @@ YI_KEEP_AFTER = ("第", "統", "唯", "萬", "十", "之", "專", "單", "劃", 
 YI_KEEP_BEFORE_WORDS = ("一月", "一號", "一樓", "一年級")                                         # ordinals / dates
 DIGITS = set("零〇二三四五六七八九")                                                           # digits read one by one
 # Measure words excluded from "看一看"-style reduplicated verbs (the 一 in 一個一個, 一天一天 still changes tone by the normal rule)
-MEASURE_WORDS = set("個天年次件條本張隻位片塊顆杯份句步口頁面場回遍趟點些群堆批對雙")
+MEASURE_WORDS = set("個天年次件條本張隻位片塊顆杯份句步口頁面場回遍趟點些群堆批對雙盞根枝支朵棵株座棟艘輛架部冊篇首幅匹瓶碗盤桶盒箱層級項則粒滴")
 
 _base_tone_cache = {}
 
@@ -53,6 +53,8 @@ def apply_yi_bu(page: str, chars_zy: List[str]) -> None:
         prev = page[i - 1] if i > 0 else ""
         nxt = page[i + 1] if i + 1 < n else ""
         nxt_tone = base_tone(nxt) if nxt and _is_cjk(nxt) else None
+        if c == "一" and page[i + 1:i + 3] == "會兒":
+            nxt_tone = 3                                               # 一會兒: here 會 is ㄏㄨㄟˇ (fixed reading), so 一 becomes ㄧˋ
 
         if c == "不":
             if prev == "差" and nxt == "多":                          # 差不多
