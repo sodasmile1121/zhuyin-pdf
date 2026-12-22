@@ -180,6 +180,7 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
 |---|---|
 | Ordinary text PDFs, children's stories, picture books (including spreads) | Supported |
 | Scanned files (no text layer) | Return an error: "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔" (This PDF has no recognisable text (it may be a scan or pure images); scanned files are not supported yet). Below the message is a "希望支援掃描檔" (I'd like scan support) button whose clicks are counted |
+| A file that mixes text pages with scanned or pure-picture pages | The text pages get zhuyin; the picture-only pages are copied into the output as they are, and the result page says so (author's wording, 2026-12-22): "第 2–3、5–7 頁是掃描檔或純圖片，沒有加注音；其餘頁面已加好". `notes.image_only_pages` lists them. A file with no text at all still gets the scanned-file error |
 | Bordered tables | **Kept as is (as an image)**, no zhuyin |
 | Tables without borders | Not supported; just output as ordinary text with no special logic |
 | Arcs, rotated text; multi-column vertical text (e.g. author names on covers, QR captions) | **Kept as is (as an image)**, no zhuyin, but no garbled output |
@@ -268,7 +269,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_more_readings.py` (種, 調, 場, 一會兒 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_image_only_pages.py` (scanned pages inside a text file); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_more_readings.py` (種, 調, 場, 一會兒 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 

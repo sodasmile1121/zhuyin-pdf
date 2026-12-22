@@ -97,6 +97,18 @@ function showError(err) {
   refresh();
 }
 
+/* [2, 3, 4, 7] -> "2–4、7" */
+function pageRanges(list) {
+  const pages = [...list].sort((a, b) => a - b), parts = [];
+  for (let i = 0; i < pages.length; ) {
+    let j = i;
+    while (j + 1 < pages.length && pages[j + 1] === pages[j] + 1) j++;
+    parts.push(j > i ? `${pages[i]}–${pages[j]}` : `${pages[i]}`);
+    i = j + 1;
+  }
+  return parts.join("、");
+}
+
 function showResult(body) {
   show("status", false);
   const thumb = $("thumb");
@@ -107,6 +119,7 @@ function showResult(body) {
   if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
   if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
+  if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音；其餘頁面已加好`);
   $("result-note").textContent = notes.join("；");
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
@@ -206,6 +219,7 @@ function upload(file, pagesParam, pageMap) {
         const orig = (p) => pageMap[p - 1];
         resp.source_pages = resp.source_pages.map(orig);
         resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
+        resp.notes.image_only_pages = (resp.notes.image_only_pages || []).map(orig);
       }
       showResult(resp); refresh();
     } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試" });
