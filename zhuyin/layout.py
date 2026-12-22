@@ -28,6 +28,54 @@ MIN_LINES_LAST_PAGE = 3
 INLINE_IMAGE_MAX_ENLARGE = 1.5     # maximum enlargement for images kept in reading order (tables)
 
 
+# ---- text-only pages flow into each other ----
+SENTENCE_END = set("。！？!?」』…")
+JOIN_MIN_CHARS = 15      # a block shorter than this is more likely a heading than a paragraph cut by the page break
+
+
+PAGE_FULL_FRACTION = 0.8   # a source page whose text reaches below this fraction of its height probably continues on the next one
+
+
+def _plain_text_page(pc: PageContent) -> bool:
+    return bool(pc.texts) and not pc.images and pc.flow is None and pc.kind == "一般頁"
+
+
+def _continues(a: TextBlock, b: TextBlock) -> bool:
+    """True if block b (first on the next source page) continues the paragraph that block a (last on the previous page) left unfinished."""
+    return (len(a.text) >= JOIN_MIN_CHARS and a.text[-1] not in SENTENCE_END and abs(a.size - b.size) < 0.5
+            and a.align == b.align == "left" and not (a.vertical or b.vertical or a.rotated or b.rotated))
+
+
+def merge_text_pages(pages: List[PageContent]) -> List[tuple]:
+    """Group consecutive text-only source pages so they flow as one text without a forced page break in between (the zhuyin makes lines taller,
+    so one source page often needs more than one output page, and the rest of the last one used to be left blank).
+    A paragraph cut by the page break is joined. Pages with images or tables, and spreads, keep one source page -> own page(s).
+    Returns [(PageContent, index of the first source page in the group)]."""
+    out, i = [], 0
+    while i < len(pages):
+        if not _plain_text_page(pages[i]):
+            out.append((pages[i], i))
+            i += 1
+            continue
+        j = i
+        texts = list(pages[i].texts)
+        while j + 1 < len(pages) and _plain_text_page(pages[j + 1]) and pages[j].fill >= PAGE_FULL_FRACTION:
+            nxt = list(pages[j + 1].texts)
+            if _continues(texts[-1], nxt[0]):
+                a = texts[-1]
+                texts[-1] = TextBlock(text=a.text + nxt[0].text, size=a.size, align=a.align, bbox=a.bbox)
+                nxt = nxt[1:]
+            texts.extend(nxt)
+            j += 1
+        if j == i:
+            out.append((pages[i], i))
+        else:
+            first = pages[i]
+            out.append((PageContent(texts=texts, images=[], width=first.width, src_no=first.src_no, kind=first.kind, flow=None), i))
+        i = j + 1
+    return out
+
+
 @dataclass
 class Line:
     tokens: list
@@ -134,7 +182,7 @@ class Typesetter:
         return pages
 
     def render(self, pages: List[PageContent], out_path: str) -> List[int]:
-        """Return how many pages each PageContent actually produced."""
+        """Return how many output pages each source page produced; when text-only pages are merged the group's pages are counted on its first source page."""
         register_fonts()
         body = body_font_size(pages)
         W, H = A4
@@ -142,9 +190,9 @@ class Typesetter:
         avail = H - 2 * MARGIN
         gap = BODY_PT * 0.6
         c = canvas.Canvas(out_path, pagesize=A4)
-        counts: List[int] = []
+        counts = [0] * len(pages)
 
-        for pc in pages:
+        for pc, first in merge_text_pages(pages):
             lines = self._lines(pc.flow if pc.flow is not None else pc.texts, body, content_w, pc.width, avail)
             text_h = sum(l.height for l in lines)
 
@@ -189,7 +237,7 @@ class Typesetter:
                     c.showPage()
                     y = H - MARGIN
                 self._draw_lines(c, chunk, y, content_w)
-            counts.append(len(chunks))
+            counts[first] = len(chunks)
             c.showPage()
         c.save()
         return counts

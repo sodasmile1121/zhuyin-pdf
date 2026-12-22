@@ -52,6 +52,7 @@ class PageContent:
     src_no: int = 1        # source page number (1-based)
     kind: str = "一般頁"    # 一般頁 / 跨頁不切 / 跨頁切開（左）/ 跨頁切開（右） (normal / spread unsplit / spread split left / spread split right; these labels are data used by the report scripts)
     flow: Optional[list] = None   # With inline images (tables): a list of text and table images in reading order; otherwise None
+    fill: float = 0.0      # how far down the source page the lowest text block reaches (0..1); text that runs to the bottom of a page probably continues on the next
 
 
 # Isolated blocks at the top/bottom page edges holding only digits and a few symbols (page numbers, prices, barcodes)
@@ -433,7 +434,8 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                 if ts or top or inline:
                     result.append(PageContent(texts=ts, images=sorted(top, key=lambda i: i.bbox[1]),
                                               width=width, src_no=n + 1, kind=kind,
-                                              flow=flow if inline else None))
+                                              flow=flow if inline else None,
+                                              fill=max((t.bbox[3] for t in ts), default=0.0) / H))
     if not any(pc.texts for pc in result):
         raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
     return result

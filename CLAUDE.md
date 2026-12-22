@@ -133,6 +133,7 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
 
 **Page rules**
 - **One source page -> one output page**: the page's images are scaled proportionally and placed on top; the text, with zhuyin, is set below using the **full page width** (the original text-box width is not reused)
+- **Text-only pages flow into each other** (approved by the author 2026-12-22): consecutive source pages with no images, no tables and no spread are laid out as one continuous text, so the zhuyin's taller lines don't leave the rest of an output page blank before the next source page. A paragraph cut by the page break (the last block is at least 15 characters long, has no sentence-ending punctuation and the next block has the same size and alignment) is joined. A page break is kept when the page before stops early (its text doesn't reach 80% of the page height: a cover, the end of a chapter, a single worksheet). Pages with images or tables keep "one source page -> its own page(s)". Implemented in `layout.merge_text_pages`
 - If it doesn't fit, shrink the images first (down to 1/3 of the page height) and only then continue on the next page; when the overflow is small, shrink further to 15% to pull it back onto the same page and avoid a page with just one or two lines
 - **Reading order** is by position (top to bottom, left to right), not the order recorded inside the PDF
 - **Spreads** (landscape pages with text on both halves):
