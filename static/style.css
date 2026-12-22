@@ -23,7 +23,9 @@ h1.logo { display: inline-block; margin: 0; padding: 4px; border: 1px solid var(
 .zy-col { display: flex; flex-direction: column; align-items: center; }
 .zy-col i { font-style: normal; display: block; }
 .zy-t { font-weight: 500; align-self: flex-start; margin-left: .15em; }
-.lead { margin-top: 16px; color: #3f4b44; }
+.lead { margin-top: 16px; color: #3f4b44; text-wrap: balance; }
+/* On phones, shrink the tagline (26 characters) to fit one line; on very narrow screens it wraps into two even lines instead */
+@media (max-width: 520px) { .lead { font-size: clamp(12.5px, calc((100vw - 36px) / 26.5), 16px); } }
 
 /* Card */
 .card { background: #fff; border: 1px solid var(--green); border-radius: 3px; padding: 24px; display: grid; gap: 18px; }
@@ -33,7 +35,7 @@ h1.logo { display: inline-block; margin: 0; padding: 4px; border: 1px solid var(
 .drop:hover, .drop:focus-visible, .drop.over { background: var(--green-soft); outline: none; }
 .drop:focus-visible { box-shadow: 0 0 0 3px rgba(62, 107, 85, .25); }
 .drop.has-file { border-style: solid; background: var(--green-soft); }
-.drop-main { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.drop-main { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
 .drop-sub { color: var(--muted); font-size: .85rem; }
 
 /* Checkbox and page numbers */
