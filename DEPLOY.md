@@ -85,6 +85,7 @@ gcloud run deploy zhuyin-pdf --source . --region $REGION --service-account $SA_E
   --set-secrets ZHUYIN_IP_SECRET=zhuyin-ip-secret:latest,ZHUYIN_PURGE_TOKEN=zhuyin-purge-token:latest
 ```
 
+Optional variables: `ZHUYIN_CONTACT_EMAIL` (shown on the terms and contact pages) and `ZHUYIN_OPERATOR_NAME` (shown on the terms page as the operator).
 All variables go in ONE `--set-env-vars` flag (gcloud keeps only the last of repeated flags).
 
 Launch limits: 10 conversions per IP per day, 300 per site per day, `--max-instances 3`. These were chosen while

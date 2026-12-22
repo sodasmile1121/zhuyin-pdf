@@ -189,6 +189,20 @@ class PagesTest(unittest.TestCase):
         self.assertNotIn("__SOURCE__", r.text)
         self.assertNotIn("__V__", r.text)
 
+    def test_legal_page_operator_and_email(self):
+        plain = self.client().get("/legal").text
+        self.assertIn("本網站為個人經營", plain)
+        self.assertNotIn("mailto:", plain)
+        self.assertNotIn("寄信到", plain)                         # no address configured: point to the contact form
+        self.assertIn("透過<a href=\"/contact\">聯絡我們</a>告訴我們", plain)
+        for ph in ("__ABOUT__", "__MAIL_OR__", "__MAIL_TO__"):
+            self.assertNotIn(ph, plain)
+        full = self.client(contact_email="help@example.com", operator_name="王小明").get("/legal").text
+        self.assertIn("本網站由王小明個人經營，聯絡信箱：", full)
+        self.assertEqual(full.count("mailto:help@example.com"), 3)   # header, copyright section, privacy section
+        evil = self.client(operator_name='<script>x</script>').get("/legal").text
+        self.assertNotIn("<script>x</script>", evil)
+
     def test_contact_page_hides_email_unless_configured(self):
         none = self.client().get("/contact")
         self.assertEqual(none.status_code, 200)

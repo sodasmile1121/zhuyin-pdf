@@ -35,6 +35,8 @@ class Settings:
     purge_token: str = field(default_factory=lambda: os.environ.get("ZHUYIN_PURGE_TOKEN", "").strip())
     # Optional. The contact page has a form, so an address is shown there only when this is set (never hard-coded)
     contact_email: str = field(default_factory=lambda: os.environ.get("ZHUYIN_CONTACT_EMAIL", ""))
+    # Optional. The operator's name shown on the terms page; supplied by the operator, never hard-coded in the (public) repo
+    operator_name: str = field(default_factory=lambda: os.environ.get("ZHUYIN_OPERATOR_NAME", "").strip())
     source_url: str = field(default_factory=lambda: os.environ.get("ZHUYIN_SOURCE_URL", "https://github.com/sodasmile1121/zhuyin-pdf"))
     # Umami Cloud website ID (a UUID). When empty, no analytics script is loaded at all.
     umami_website_id: str = field(default_factory=lambda: os.environ.get("ZHUYIN_UMAMI_WEBSITE_ID", "").strip())

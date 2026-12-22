@@ -42,8 +42,8 @@ A user uploads an existing PDF (a children's book, worksheet or article) and get
 - `zhuyin/`: the conversion library (extraction, layout, zhuyin painting, zhuyin rules, word tables in `data/`, fonts in `fonts/`)
 - `app/`: the FastAPI service (`main`, `runner` for subprocess conversion, `limits`, `storage`, `log`, `config`)
   - Backends: results in a local folder (development) or a private Cloud Storage bucket (`GcsStorage`); daily counters in memory (development) or Firestore (`FirestoreLimiter`). Chosen by environment variables (see `app/config.py`)
-  - With `ZHUYIN_ENV=production` (set in the `Dockerfile`) the app refuses to start unless GCS, Firestore, non-zero daily limits, `ZHUYIN_TRUST_PROXY=1`, `ZHUYIN_IP_SECRET` and `ZHUYIN_CONTACT_EMAIL` are all set
-  - `app/pages/legal.html` is served at `/legal` (terms, privacy, takedown contact, source link); the contact email comes from the environment, never from the repo
+  - With `ZHUYIN_ENV=production` (set in the `Dockerfile`) the app refuses to start unless GCS, Firestore, non-zero daily limits, `ZHUYIN_TRUST_PROXY=1` and `ZHUYIN_IP_SECRET` are all set
+  - `app/pages/legal.html` is served at `/legal` (terms, privacy, takedown contact, source link); the contact email (`ZHUYIN_CONTACT_EMAIL`) and the operator's name (`ZHUYIN_OPERATOR_NAME`, optional) come from the environment, never from the repo; the page works without them
   - `POST /internal/purge` (bearer token) deletes expired results; Cloud Scheduler calls it hourly
 - `Dockerfile`, `.dockerignore`, `DEPLOY.md`: container image and the step-by-step Cloud Run setup (not yet run against a real project)
 - `static/`: a single page (a minimal single-column design; no comparison image, the author makes marketing material separately; no horizontal scrolling allowed). `tests/`: unit tests. `eval/`, `test_pdfs/`: test files

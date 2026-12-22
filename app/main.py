@@ -249,7 +249,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/legal")
     async def legal():
-        html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8").replace("__SOURCE__", cfg.source_url)
+        esc = html_lib.escape
+        who = f"本網站由{esc(cfg.operator_name)}個人經營" if cfg.operator_name else "本網站為個人經營"
+        mail = f'<a href="mailto:{esc(cfg.contact_email)}">{esc(cfg.contact_email)}</a>' if cfg.contact_email else ""
+        about = who + (f"，聯絡信箱：{mail}" if mail else "")
+        html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8")
+        html = (html.replace("__ABOUT__", about).replace("__SOURCE__", esc(cfg.source_url))
+                .replace("__MAIL_OR__", f"寄信到 {mail}，或" if mail else "")
+                .replace("__MAIL_TO__", f"寄信到 {mail}" if mail else "透過<a href=\"/contact\">聯絡我們</a>告訴我們"))
         return HTMLResponse(html.replace("__V__", _static_version()), headers={"Cache-Control": "no-cache"})
 
     @app.get("/contact")

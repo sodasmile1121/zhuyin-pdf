@@ -177,3 +177,4 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .sheet { overflow-wrap: anywhere; }
 .fb-hint { margin: -4px 0 10px; font-size: .8rem; color: var(--muted); }
+.about { margin: -8px 0 16px; color: var(--muted); font-size: .92rem; }
