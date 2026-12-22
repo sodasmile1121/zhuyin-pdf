@@ -44,7 +44,7 @@ function refresh() {
     const showErr = !r.ok && !r.empty;
     input.classList.toggle("bad", showErr);
     msg.classList.toggle("bad", showErr);
-    msg.textContent = r.ok ? `會轉換 ${r.count} 頁` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍" : r.msg);
+    setText(msg, r.ok ? `會轉換 ${r.count} 頁` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍" : r.msg));
   }
   $("go").disabled = !(chosen && pagesOk) || $("go").dataset.busy === "1";
 }
@@ -67,12 +67,24 @@ function setFile(f) {
   refresh();
 }
 
+// Put a message into an element so that, when it has to wrap, it breaks only after a comma or a bracket (never in the middle of a phrase)
+function setText(el, text) {
+  el.textContent = "";
+  String(text).split(/(?<=[，、；：。？！）])(?![，、；：。？！）])|(?=（)/).forEach((part) => {
+    if (!part) return;
+    const s = document.createElement("span");
+    s.className = "clause";
+    s.textContent = part;
+    el.appendChild(s);
+  });
+}
+
 function showError(err) {
   lastErrorCode = err.code || "";
   if (err.request_id) lastRequestId = err.request_id;
   show("status", false);
   $("go").dataset.busy = "0";
-  $("error-text").textContent = err.message || "發生了預期之外的錯誤，請稍後再試";
+  setText($("error-text"), err.message || "發生了預期之外的錯誤，請稍後再試");
   const wish = $("scan-wish");
   wish.hidden = err.code !== "scanned_pdf";
   wish.disabled = false;
@@ -119,7 +131,7 @@ function showResult(body) {
   if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
   if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
-  if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音；其餘頁面已加好`);
+  if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音\n其餘頁面已加好`);
   $("result-note").textContent = notes.join("；");
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
@@ -170,7 +182,7 @@ async function convert() {
   track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576 });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
-      showError({ message: `整個檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF` });
+      showError({ message: `檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF` });
       return;
     }
     $("go").dataset.busy = "1";
@@ -207,7 +219,7 @@ function upload(file, pagesParam, pageMap) {
   xhr.open("POST", "/api/convert" + (pagesParam ? "?pages=" + encodeURIComponent(pagesParam) : ""));
   xhr.setRequestHeader("Content-Type", "application/pdf");
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = Math.round(e.loaded / e.total * 100); text.textContent = `上傳中 ${bar.value}%`; } };
-  xhr.upload.onload = () => { bar.classList.add("indeterminate"); text.textContent = "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"; };
+  xhr.upload.onload = () => { bar.classList.add("indeterminate"); setText(text, "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"); };
   xhr.onerror = () => showError({ message: "網路連線中斷了，請檢查網路後再試一次" });
   xhr.onload = () => {
     $("go").dataset.busy = "0";
@@ -268,7 +280,7 @@ function fbOpen() {
 }
 function fbClose() { if (fb.panel.hidden) return; fb.panel.hidden = true; fb.btn.setAttribute("aria-expanded", "false"); fb.btn.focus(); }
 function fbToggle() { fb.panel.hidden ? fbOpen() : fbClose(); }
-function fbError(text) { fb.err.textContent = text; fb.err.hidden = false; }
+function fbError(text) { setText(fb.err, text); fb.err.hidden = false; }
 
 async function fbSubmit(e) {
   e.preventDefault();

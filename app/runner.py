@@ -55,7 +55,7 @@ _STATUS = {"corrupt_pdf": 400, "encrypted": 400, "page_selection_invalid": 422, 
 def _recv(parent, proc, deadline: float):
     remaining = deadline - time.monotonic()
     if remaining <= 0 or not parent.poll(remaining):
-        raise ConvertError("timeout", "這份檔案處理太久了，已經中止，請試著只轉換部分頁面", 504)
+        raise ConvertError("timeout", "這份檔案處理太久了，請試著只轉換部分頁面", 504)
     try:
         msg = parent.recv()
     except EOFError:                                  # The child exited unexpectedly (e.g. killed by the OS)
