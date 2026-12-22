@@ -89,7 +89,8 @@ Executed in this order:
      - fixed words left alone: 得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得
      - rule order: complements first (1, 2), then "must" (3)
 7. **Measure word "個" -> neutral tone** (`zhuyin/measure_words.py`; approved by the author 2026-12-22): "個" after a numeral (零〇一二兩三四五六七八九十百千萬 or a digit), 幾, 半, 每, 整, 這, 那 or 哪 -> ㄍㄜ˙ (一個人, 兩個蘋果, 每個孩子). Other uses keep ㄍㄜˋ (個別, 個性, 各個, 高個子). Other measure words (張, 本, 位, 隻 ...) keep their own tones, so this is deliberately limited to 個. Cases such as 是個好學生 are not handled (better to miss than to misjudge)
-8. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
+8. **Verb "數" (to count) -> ㄕㄨˇ** (`zhuyin/shu_verb.py`; approved by the author 2026-12-22): a "數" that pypinyin read as ㄕㄨˋ becomes ㄕㄨˇ when followed by 了, 到, 錢, 也, 遍, 起, 過, 一數, 一下, 不清, 不完 or 不盡 (他數了這個數, 數一數, 我會數到一百); the second 數 of 數一數 and 數了數 too. Skipped after the end of a compound noun (人數, 次數, 多數, 總數 ...); the noun uses (數學, 數量, 數字, 這個數, 數十年) stay ㄕㄨˋ
+9. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
    - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; in A不A -> ˙ㄅㄨ; 差不多 -> ˙ㄅㄨ
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
    - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
@@ -108,8 +109,9 @@ Executed in this order:
 | + "地" rule, 一/不 tone sandhi | 85.5% | 83.8% (83/99) | not measured |
 | + fixed-readings word table | 90.4% | 85.9% (85/99) | not measured |
 | + "得" rule, extended "地" whitelist, "差" in the Taiwan table | 92.8% (77/83) | 90.9% (90/99) | **93.3% (70/75)** (first measurement, not tuned for it) |
+| + 個 neutral tone, 隻, 12 OpenCC-collision characters, verb 數 (2026-12-22) | 94.0% (78/83) | 91.9% (91/99) | 93.3% (70/75) |
 
-**Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the current pipeline (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
+**Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the pipeline of that date (rules added later, such as 個, 隻, the OpenCC-collision characters and verb 數, were not re-measured on 09; the public figure is still that one) (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
 
 **Extra comparison on 09 (requested by the author, so 09 is no longer a clean validation set)**: adding the MOE dictionary (concise edition, keeping our word tables) = 97.6% (81/83), one more character correct than the current 96.4% (80/83) (the 差 of 時差, ㄔㄚ). The sample is too small for the difference to be statistically meaningful.
 
@@ -253,7 +255,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 
