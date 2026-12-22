@@ -65,6 +65,14 @@
         "ㄓ"
       ],
       "_source": "author approved 2026-12-22; found while checking measure words (OpenCC turns 隻 into 只, which pypinyin reads ㄓˇ)"
+    },
+    {
+      "word": "姊姊",
+      "zy": [
+        "ㄐㄧㄝˇ",
+        "ㄐㄧㄝ˙"
+      ],
+      "_source": "MOE concise edition, checked 2026-12-22: 姊姊 ㄐㄧㄝˇ ˙ㄐㄧㄝ (pypinyin reads 姊 as ㄗˇ)"
     }
   ]
 }
