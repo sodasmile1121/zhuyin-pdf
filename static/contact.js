@@ -6,11 +6,22 @@ function syncKind() {
   const copyright = kindOf() === "copyright";
   $("link-box").hidden = !copyright;
   $("c-contact-label").textContent = copyright ? "你的電子郵件（必填）" : "你的電子郵件（選填）";
-  $("c-contact-hint").textContent = copyright ? "我們只會用它回覆你，權利人通知一定要留" : "我們只會用它回覆你，沒留就無法回覆";
+  setText($("c-contact-hint"), copyright ? "我們只會用它回覆你，權利人通知一定要留" : "我們只會用它回覆你，沒留就無法回覆");
 }
 document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", syncKind));
 
-function showError(msg) { $("c-error").textContent = msg; $("c-error").hidden = false; }
+// Put a message into an element so that, when it has to wrap, it breaks only after a comma or a bracket (never in the middle of a phrase)
+function setText(el, text) {
+  el.textContent = "";
+  String(text).split(/(?<=[，、；：。？！）])(?![，、；：。？！）])|(?=（)/).forEach((part) => {
+    if (!part) return;
+    const s = document.createElement("span");
+    s.className = "clause";
+    s.textContent = part;
+    el.appendChild(s);
+  });
+}
+function showError(msg) { setText($("c-error"), msg); $("c-error").hidden = false; }
 
 $("contact-form").addEventListener("submit", async (e) => {
   e.preventDefault();

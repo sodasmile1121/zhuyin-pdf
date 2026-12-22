@@ -29,7 +29,7 @@ def parse_page_selection(spec: Optional[str], total_pages: int) -> List[int]:
     if spec is None or not spec.strip():
         if total_pages > MAX_PAGES:
             raise PageSelectionError(
-                f"這份 PDF 有 {total_pages} 頁，超過一次最多 {MAX_PAGES} 頁的上限"
+                f"這份 PDF 有 {total_pages} 頁，超過一次最多 {MAX_PAGES} 頁的上限，"
                 f"請指定要轉換的頁碼，例如「1-{MAX_PAGES}」",
                 code="too_many_pages", details={"total_pages": total_pages, "max_pages": MAX_PAGES})
         return list(range(1, total_pages + 1))

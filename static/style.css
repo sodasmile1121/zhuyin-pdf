@@ -78,6 +78,7 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .error { display: flex; gap: 12px; padding: 14px 16px; border-radius: 2px; background: var(--red-soft); color: var(--red); border: 1px solid #efc3be; }
 .error svg { flex: none; margin-top: 3px; }
 .error p { overflow-wrap: anywhere; }
+.clause { display: inline-block; max-width: 100%; }
 .error-body { min-width: 0; }
 .link-btn { margin-top: 8px; padding: 6px 12px; border-radius: 2px; border: 1px solid currentColor; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .link-btn:disabled { opacity: .7; cursor: default; }
@@ -86,7 +87,7 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .result-body { flex: 1; }
 .result-title { font-family: var(--serif); font-size: 1.3rem; font-weight: 700; color: var(--green-dark); }
 .result-text { color: var(--muted); font-size: .92rem; margin: 2px 0 6px; }
-.result-note { display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 2px; }
+.result-note { white-space: pre-line; display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 2px; }
 .result .btn { margin-top: 8px; }
 .result-foot { flex: 0 0 100%; text-align: center; padding-top: 12px; border-top: 1px solid var(--line); }
 .result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
@@ -175,6 +176,10 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   .result-foot { flex: none; width: 100%; }
   .thumb { width: 180px; max-width: 70%; }
   .result-note { margin-left: auto; margin-right: auto; }
+  /* error and status messages: scaled so the longest clause (about 16 characters) fits one line; messages break only between clauses */
+  .error p { font-size: clamp(11.5px, calc((100vw - 138px) / 16), 15px); }
+  .status-line { font-size: clamp(11.5px, calc((100vw - 134px) / 16), 15px); }
+  .fb-error { font-size: clamp(11.5px, calc((100vw - 90px) / 17), 14px); }
   .fb-panel { right: 12px; left: 12px; bottom: 12px; width: auto; }
   /* One line wherever possible: these short notes scale with the screen width (the floors keep them readable) */
   .foot { font-size: clamp(11px, calc((100vw - 36px) / 29.5), 13.1px); }
@@ -183,6 +188,7 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   .result-text { font-size: clamp(12px, calc((100vw - 110px) / 18), 14.7px); }
   .result-warn { font-size: clamp(11.5px, calc((100vw - 110px) / 19.5), 14.7px); }
   .result-small { font-size: clamp(11px, calc((100vw - 110px) / 21.5), 13.1px); }
+
 }
 @media (max-width: 340px) { .field-label, .field-msg { font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -150,7 +150,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return fail("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
-            return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF", 413)
+            return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
 
         tmp = tempfile.mkdtemp(prefix="zhuyin_")
         try:
@@ -160,13 +160,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 async for chunk in request.stream():          # check the size while reading; don't trust Content-Length
                     size += len(chunk)
                     if size > cfg.max_file_bytes:
-                        return fail("file_too_large", f"整個檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」（只會上傳你選的頁面），或先壓縮 PDF", 413)
+                        return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
                     if len(head) < 1024:
                         head += chunk[:1024 - len(head)]
                     f.write(chunk)
             fields["input_bytes"] = size
             if b"%PDF-" not in head:
-                return fail("not_pdf", "這不是 PDF 檔案，請選擇副檔名為 .pdf 的檔案", 400)
+                return fail("not_pdf", "這不是 PDF 檔案，請選擇 .pdf 檔", 400)
 
             try:
                 await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
@@ -184,8 +184,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated)
             except RateLimited as e:
                 resets = e.resets_at.isoformat()
-                msg = ("今天的免費次數用完了，請明天再來（台北時間午夜重置）" if e.scope == "ip"
-                       else "今天的服務量已經到上限，請明天再來（台北時間午夜重置）")
+                msg = ("今天的免費次數用完了，請明天再來" if e.scope == "ip"
+                       else "今天的服務量已經到上限，請明天再來")
                 return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
             except ConvertError as e:
                 if e.code == "scanned_pdf":                      # not a real conversion: don't charge the daily quota

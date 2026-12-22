@@ -180,7 +180,7 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
 |---|---|
 | Ordinary text PDFs, children's stories, picture books (including spreads) | Supported |
 | Scanned files (no text layer) | Return an error: "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔" (This PDF has no recognisable text (it may be a scan or pure images); scanned files are not supported yet). Below the message is a "希望支援掃描檔" (I'd like scan support) button whose clicks are counted |
-| A file that mixes text pages with scanned or pure-picture pages | The text pages get zhuyin; the picture-only pages are copied into the output as they are, and the result page says so (author's wording, 2026-12-22): "第 2–3、5–7 頁是掃描檔或純圖片，沒有加注音；其餘頁面已加好". `notes.image_only_pages` lists them. A file with no text at all still gets the scanned-file error |
+| A file that mixes text pages with scanned or pure-picture pages | The text pages get zhuyin; the picture-only pages are copied into the output as they are, and the result page says so (author's wording, 2026-12-22): "第 2–3、5–7 頁是掃描檔或純圖片，沒有加注音" on the first line and "其餘頁面已加好" on the second. `notes.image_only_pages` lists them. A file with no text at all still gets the scanned-file error |
 | Bordered tables | **Kept as is (as an image)**, no zhuyin |
 | Tables without borders | Not supported; just output as ordinary text with no special logic |
 | Arcs, rotated text; multi-column vertical text (e.g. author names on covers, QR captions) | **Kept as is (as an image)**, no zhuyin, but no garbled output |
