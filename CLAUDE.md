@@ -94,7 +94,7 @@ Executed in this order:
 10. **Reduplicated kinship terms -> second character neutral** (`zhuyin/kin_terms.py`; approved by the author 2026-12-22): 媽媽, 爸爸, 哥哥, 姐姐, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 公公, 婆婆, 姑姑, 叔叔, 伯伯, 舅舅, 嬸嬸, 嫂嫂, 太太 (the MOE concise dictionary was checked for 媽媽, 爸爸, 哥哥, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 伯伯, 太太). Not included: 星星 (the dictionary lists both readings), ordinary reduplications (慢慢, 天天, 看看), 寶寶 and 娃娃, and the idiom 婆婆媽媽 (an AABB adjective that keeps its tones)
 11. **Context rules for 還, 長, 了** (`zhuyin/context_rules.py`; approved by the author 2026-12-22): 還 at the end of a clause (記得還, 要還) or before 了 + end of clause (借的書還了) -> ㄏㄨㄢˊ (還是, 還有, 他還在 stay ㄏㄞˊ); 長 after 很 好 太 真 最 更 特, unless followed by a growth word (大 高 出 成 ...), and 又長又 -> ㄔㄤˊ (很長, 太長了, 又長又寬; 長大, 好好長大, 又長了一歲 stay ㄓㄤˇ); the 了 of "V不了" -> ㄌㄧㄠˇ (吃不了). Also in the word tables: 種子 -> ㄓㄨㄥˇ ㄗˇ (MOE), 不得了 -> ㄅㄨˋ ㄉㄜˊ ㄌㄧㄠˇ; and verb 數 before 日子, 星星, 羊, 鈔票, 硬幣, 銅板, 糖果, 珠子, 石頭 -> ㄕㄨˇ
 12. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
-   - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; in A不A -> ˙ㄅㄨ; 差不多 -> ˙ㄅㄨ
+   - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; 差不多 -> ˙ㄅㄨ. **A不A is no special case** (changed by the author 2026-12-22; earlier it was ˙ㄅㄨ): 好不好 -> ㄏㄠˇ ㄅㄨˋ ㄏㄠˇ, 是不是 -> ㄕˋ ㄅㄨˊ ㄕˋ; the 07 answer key was changed to match
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
    - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
 

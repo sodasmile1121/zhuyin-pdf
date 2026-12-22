@@ -57,8 +57,6 @@ def apply_yi_bu(page: str, chars_zy: List[str]) -> None:
         if c == "不":
             if prev == "差" and nxt == "多":                          # 差不多
                 chars_zy[i] = "ㄅㄨ˙"
-            elif prev and nxt and _is_cjk(prev) and prev == nxt:      # A不A
-                chars_zy[i] = "ㄅㄨ˙"
             elif nxt_tone == 4:
                 chars_zy[i] = "ㄅㄨˊ"
             else:
