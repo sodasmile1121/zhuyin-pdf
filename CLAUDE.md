@@ -83,7 +83,7 @@ Executed in this order:
    - Rule B: whitelist of common adjectives/adverbs (about 250, e.g. 開心、認真、和藹、突然、仔細) + 地 + whitelist of common verbs -> ˙ㄉㄜ
    - Principle: better to miss than to misjudge
    - **"得"** (`apply_de_complement`; only touches a 得 that pypinyin gave ㄉㄜˊ):
-     - verb or adjective + 得 + degree or result -> ˙ㄉㄜ (畫得很漂亮, 跑得比我快)
+     - verb or adjective + 得 -> ˙ㄉㄜ, whatever follows (畫得很漂亮, 跑得比我快, 難過得差點哭出來, 高興得跳起來); the "V得了" potential complement also makes the 了 ㄌㄧㄠˇ (吃得了). Approved by the author 2026-12-22 (earlier the rule needed a degree word after 得)
      - verb + 得 + 下/完/動/起/了 (potential complement) -> ˙ㄉㄜ (吃得完, 搬得動, 放得下)
      - personal pronoun or 還/就/總/都/也/非 + 得 + verb -> ㄉㄟˇ (我們得回家, 非得你來; time words / adverbs such as 今天, 早, 先 may sit between the pronoun and 得)
      - fixed words left alone: 得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得
@@ -92,7 +92,8 @@ Executed in this order:
 8. **Verb "數" (to count) -> ㄕㄨˇ** (`zhuyin/shu_verb.py`; approved by the author 2026-12-22): a "數" that pypinyin read as ㄕㄨˋ becomes ㄕㄨˇ when followed by 了, 到, 錢, 也, 遍, 起, 過, 一數, 一下, 不清, 不完 or 不盡 (他數了這個數, 數一數, 我會數到一百); the second 數 of 數一數 and 數了數 too. Skipped after the end of a compound noun (人數, 次數, 多數, 總數 ...); the noun uses (數學, 數量, 數字, 這個數, 數十年) stay ㄕㄨˋ
 9. **"背" meaning to carry on the back -> ㄅㄟ** (`zhuyin/bei_carry.py`; approved by the author 2026-12-22; the MOE concise dictionary lists ㄅㄟ and ㄅㄟˋ): a "背" that pypinyin read as ㄅㄟˋ becomes ㄅㄟ when followed, directly or after 著 / 起, by 書包, 背包, 包包, 行李, 書袋, 水壺, 籃子 or 竹簍 (小熊背著書包). Other uses stay ㄅㄟˋ (背後, 背景, 背誦, 背叛, 背著手). People are deliberately not included (背著媽媽走 and 背著媽媽偷偷出門 look alike)
 10. **Reduplicated kinship terms -> second character neutral** (`zhuyin/kin_terms.py`; approved by the author 2026-12-22): 媽媽, 爸爸, 哥哥, 姐姐, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 公公, 婆婆, 姑姑, 叔叔, 伯伯, 舅舅, 嬸嬸, 嫂嫂, 太太 (the MOE concise dictionary was checked for 媽媽, 爸爸, 哥哥, 姊姊, 弟弟, 妹妹, 奶奶, 爺爺, 伯伯, 太太). Not included: 星星 (the dictionary lists both readings), ordinary reduplications (慢慢, 天天, 看看), 寶寶 and 娃娃, and the idiom 婆婆媽媽 (an AABB adjective that keeps its tones)
-11. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
+11. **Context rules for 還, 長, 了** (`zhuyin/context_rules.py`; approved by the author 2026-12-22): 還 at the end of a clause (記得還, 要還) or before 了 + end of clause (借的書還了) -> ㄏㄨㄢˊ (還是, 還有, 他還在 stay ㄏㄞˊ); 長 after 很 好 太 真 最 更 特, unless followed by a growth word (大 高 出 成 ...), and 又長又 -> ㄔㄤˊ (很長, 太長了, 又長又寬; 長大, 好好長大, 又長了一歲 stay ㄓㄤˇ); the 了 of "V不了" -> ㄌㄧㄠˇ (吃不了). Also in the word tables: 種子 -> ㄓㄨㄥˇ ㄗˇ (MOE), 不得了 -> ㄅㄨˋ ㄉㄜˊ ㄌㄧㄠˇ; and verb 數 before 日子, 星星, 羊, 鈔票, 硬幣, 銅板, 糖果, 珠子, 石頭 -> ㄕㄨˇ
+12. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
    - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; in A不A -> ˙ㄅㄨ; 差不多 -> ˙ㄅㄨ
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
    - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
@@ -113,6 +114,7 @@ Executed in this order:
 | + "得" rule, extended "地" whitelist, "差" in the Taiwan table | 92.8% (77/83) | 90.9% (90/99) | **93.3% (70/75)** (first measurement, not tuned for it) |
 | + 個 neutral tone, 隻, 12 OpenCC-collision characters, verb 數 (2026-12-22) | 94.0% (78/83) | 91.9% (91/99) | 93.3% (70/75) |
 | + 背 (carry) -> ㄅㄟ | 95.2% (79/83) | 91.9% (91/99) | 93.3% (70/75) |
+| + 得 after any verb or adjective, 還, 長, V得了, 種子, 數 + object | 96.4% (80/83) | 94.9% (94/99) | 94.7% (71/75) |
 
 **Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the pipeline of that date (rules added later, such as 個, 隻, the OpenCC-collision characters, verb 數 and 背, were not re-measured on 09 except once more on 2026-12-22 after all but 背, which gave the same 96.4%; the public figure is still that one) (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
 
@@ -243,7 +245,7 @@ Principle: **never record file contents or file names**, and collect no personal
 
 | Script | Purpose |
 |---|---|
-| `scripts/run_quality_test.py` | Batch-converts every PDF in eval/ and test_pdfs/; produces the polyphone report, the run record, the 06, 07 and 08 accuracy and wrong-answer lists (with a rough classification, e.g. `test_output/accuracy_errors_07.csv`), and a summary of the scanned-file and 04 special cases (`test_output/summary.md`). `--only name --pages "1-3, 10"` converts only the given file and pages; `--final` is the only way to measure the final validation set 09 (once only) |
+| `scripts/run_quality_test.py` | Batch-converts every PDF in eval/ and test_pdfs/; from 2026-12-22 `summary.md` also lists, per dev set, every item that changed since the previous run (wrong -> right, right -> wrong); the final set 09 is never itemised; produces the polyphone report, the run record, the 06, 07 and 08 accuracy and wrong-answer lists (with a rough classification, e.g. `test_output/accuracy_errors_07.csv`), and a summary of the scanned-file and 04 special cases (`test_output/summary.md`). `--only name --pages "1-3, 10"` converts only the given file and pages; `--final` is the only way to measure the final validation set 09 (once only) |
 | `scripts/report_layout.py [name]` | Lists how each source page was classified (normal / spread unsplit / spread split), how many output pages each produced, and the fallback regions and bordered tables kept as images; for 01 it also checks the reading order |
 | `scripts/make_font_size_samples.py` | Uses the first page of 02 to make one PDF each at body sizes 18, 20 and 22 pt, in `test_output/font_size_samples/` |
 | `scripts/show_feedback.py` | Shows user feedback received locally as a readable list |
@@ -258,7 +260,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 

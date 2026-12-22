@@ -49,7 +49,7 @@ def apply_de_particle(page: str, chars_zy: List[str]) -> None:
 
 
 # ============ "得" ============
-# Rule 1: verb or adjective + 得 + degree or result (畫得很漂亮, 跑得比我快) -> ˙ㄉㄜ
+# Rule 1: verb or adjective + 得 (畫得很漂亮, 跑得比我快, 難過得哭了) -> ˙ㄉㄜ; the next character no longer matters
 # Rule 2: verb + 得 + 下/完/動/起/了 (potential complement: 吃得完, 搬得動, 放得下) -> ˙ㄉㄜ
 # Rule 3: personal pronoun or 還/就/總/都/也/非 + 得 + verb (我們得回家, 非得你來) -> ㄉㄟˇ
 # Fixed words left alone: 得到, 得了, 得意, 覺得, 記得, 值得, 曉得, 懂得, 捨得, 顯得, 免得 (pypinyin already gives a neutral tone or another reading)
@@ -59,7 +59,6 @@ DE_VERB_CHARS = set("吃喝玩睡跑走跳飛爬坐站躺看聽說講唱讀寫�
                     "挖種澆摘撿掉擠擋遮藏躲追逃游")
 DE_ADJ_CHARS = set("高矮胖瘦快慢大小長短多少好壞美醜新舊冷熱乾亮暗遠近早晚輕重深淺粗細厚薄寬窄強弱笨穩準")
 DE_ADJ_WORDS = {w for w in DE_ADV_ADJ if len(w) == 2}
-DE_DEGREE_START = set("很好太真比更最極多夠蠻挺不還直滿特非十相那這")      # beginnings of degree, comparison and result phrases
 DE_POSSIBLE_NEXT = set("下完動起了")                                         # potential complement
 
 DE_PRONOUN = set("我你他她它牠妳咱誰")
@@ -82,12 +81,15 @@ def apply_de_complement(page: str, chars_zy: List[str]) -> None:
         prev2 = page[i - 2:i]
         if _is_fixed_de(page, i) and not (nxt == "了" and prev in DE_VERB_CHARS):
             continue
-        # Rule 2: potential complement
+        # Rule 2: potential complement (and the 了 of "V得了" is ㄌㄧㄠˇ: 吃得了)
         if prev in DE_VERB_CHARS and nxt in DE_POSSIBLE_NEXT:
             chars_zy[i] = "ㄉㄜ˙"
+            if nxt == "了" and chars_zy[i + 1] == "ㄌㄜ˙":
+                chars_zy[i + 1] = "ㄌㄧㄠˇ"
             continue
-        # Rule 1: degree or result complement
-        if (prev in DE_VERB_CHARS or prev in DE_ADJ_CHARS or prev2 in DE_ADJ_WORDS) and nxt in DE_DEGREE_START:
+        # Rule 1: an action or an adjective + 得 introduces a complement, so 得 is neutral whatever follows
+        # (難過得差點哭出來, 高興得跳起來, 餓得發慌, 跑得很快)
+        if prev in DE_VERB_CHARS or prev in DE_ADJ_CHARS or prev2 in DE_ADJ_WORDS:
             chars_zy[i] = "ㄉㄜ˙"
             continue
         # Rule 3: "must" (ㄉㄟˇ)

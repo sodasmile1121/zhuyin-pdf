@@ -217,6 +217,22 @@ def classify_error(target, note):
     return "other"
 
 
+def compare_runs(previous, current):
+    """Items whose result changed since the previous run: [(label, 'wrong -> right' | 'right -> wrong' | 'reading changed', ...)]."""
+    if not previous:
+        return None
+    key = lambda d: (d["句號"], d["詞"], d["目標字"])
+    old = {key(d): d for d in previous}
+    out = []
+    for d in current:
+        o = old.get(key(d))
+        if o is None or (o["對"] == d["對"] and o["系統"] == d["系統"]):
+            continue
+        kind = "wrong -> RIGHT" if d["對"] and not o["對"] else "RIGHT -> WRONG" if o["對"] and not d["對"] else "reading changed"
+        out.append((kind, d["句號"], d["詞"], d["目標字"], o["系統"], d["系統"]))
+    return out
+
+
 # ---------- 5: special cases ----------
 def check_scanned(rec):
     pdf = find_pdf("05_scanned.pdf")
@@ -317,7 +333,7 @@ def main():
         w.writerow(["file", "page", "character", "reading chosen", "all possible readings", "context (5 characters each side, [ ] marks the character)"])
         w.writerows(poly)
 
-    results = {}
+    results, flips = {}, {}
     for label, pdf_name, key_name in DATASETS + ([FINAL_DATASET] if args.final else []):
         pdf = find_pdf(pdf_name)
         if not pdf:
@@ -329,7 +345,10 @@ def main():
             w = csv.writer(f)
             w.writerow(["sentence no.", "word", "target character", "correct reading", "system reading", "note", "category"])
             w.writerows([r + [classify_error(r[2], r[5])] for r in wrong])
-        (OUT_DIR / f"accuracy_detail_{tag}.json").write_text(json.dumps(detail, ensure_ascii=False, indent=1), encoding="utf-8")
+        detail_path = OUT_DIR / f"accuracy_detail_{tag}.json"
+        if label != FINAL_DATASET[0]:       # never list individual items of the final validation set
+            flips[label] = compare_runs(json.loads(detail_path.read_text(encoding="utf-8")) if detail_path.exists() else None, detail)
+        detail_path.write_text(json.dumps(detail, ensure_ascii=False, indent=1), encoding="utf-8")
 
     render_check_pngs()
     by_name = {r["file"]: r for r in records}
@@ -348,6 +367,16 @@ def main():
         md.append("| sentence no. | word | correct reading | system reading | category |\n|---|---|---|---|---|")
         for sn, word, tchar, right, got, note in wrong:
             md.append(f"| {sn} | {word} | {right} | {got} | {classify_error(tchar, note)} |")
+    md.append("\n## Changes since the previous run (dev sets only)\n")
+    for label, rows in flips.items():
+        if rows is None:
+            md.append(f"- {label}: no previous run to compare with")
+        elif not rows:
+            md.append(f"- {label}: no item changed")
+        else:
+            md.append(f"- {label}: {sum(1 for r in rows if r[0] == 'wrong -> RIGHT')} fixed, {sum(1 for r in rows if r[0] == 'RIGHT -> WRONG')} broken")
+            for kind, sn, word, tchar, o, n in rows:
+                md.append(f"  - [{kind}] sentence {sn} {word} ({tchar}): {o} -> {n}")
     md.append("\n## Special case: 05_scanned.pdf (scanned file)\n")
     md.append(check_scanned(by_name.get("05_scanned.pdf", {"pages": 0, "success": False, "output": "", "reason": ""})))
     md.append("\n## Special case: 04_worksheet.pdf (already has zhuyin)\n")

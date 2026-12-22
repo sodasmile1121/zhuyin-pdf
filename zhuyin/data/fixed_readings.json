@@ -73,6 +73,23 @@
         "ㄐㄧㄝ˙"
       ],
       "_source": "MOE concise edition, checked 2026-12-22: 姊姊 ㄐㄧㄝˇ ˙ㄐㄧㄝ (pypinyin reads 姊 as ㄗˇ)"
+    },
+    {
+      "word": "種子",
+      "zy": [
+        "ㄓㄨㄥˇ",
+        "ㄗˇ"
+      ],
+      "_source": "MOE concise edition, checked 2026-12-22: 種子 ㄓㄨㄥˇ ㄗˇ (pypinyin gives a neutral tone); reported by the author"
+    },
+    {
+      "word": "不得了",
+      "zy": [
+        "ㄅㄨˋ",
+        "ㄉㄜˊ",
+        "ㄌㄧㄠˇ"
+      ],
+      "_source": "author 2026-12-22: 了 in 不得了 is ㄌㄧㄠˇ (pypinyin gives ㄌㄜ˙)"
     }
   ]
 }
