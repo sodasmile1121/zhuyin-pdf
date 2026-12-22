@@ -250,7 +250,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.get("/legal")
     async def legal():
         esc = html_lib.escape
-        who = f"本網站由{esc(cfg.operator_name)}個人經營" if cfg.operator_name else "本網站為個人經營"
+        pad = " " if cfg.operator_name.isascii() else ""          # "由 Mary Wang 個人經營" reads better with spaces around a Latin name
+        who = f"本網站由{pad}{esc(cfg.operator_name)}{pad}個人經營" if cfg.operator_name else "本網站為個人經營"
         mail = f'<a href="mailto:{esc(cfg.contact_email)}">{esc(cfg.contact_email)}</a>' if cfg.contact_email else ""
         about = who + (f"，聯絡信箱：{mail}" if mail else "")
         html = (PAGES_DIR / "legal.html").read_text(encoding="utf-8")

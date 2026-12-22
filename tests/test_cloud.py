@@ -200,6 +200,8 @@ class PagesTest(unittest.TestCase):
         full = self.client(contact_email="help@example.com", operator_name="王小明").get("/legal").text
         self.assertIn("本網站由王小明個人經營，聯絡信箱：", full)
         self.assertEqual(full.count("mailto:help@example.com"), 3)   # header, copyright section, privacy section
+        latin = self.client(operator_name="Mary Wang").get("/legal").text
+        self.assertIn("本網站由 Mary Wang 個人經營", latin)
         evil = self.client(operator_name='<script>x</script>').get("/legal").text
         self.assertNotIn("<script>x</script>", evil)
 
