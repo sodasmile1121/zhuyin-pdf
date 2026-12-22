@@ -6,7 +6,7 @@ function syncKind() {
   const copyright = kindOf() === "copyright";
   $("link-box").hidden = !copyright;
   $("c-contact-label").textContent = copyright ? "你的電子郵件（必填）" : "你的電子郵件（選填）";
-  $("c-contact-hint").textContent = copyright ? "我們只會用它回覆你，權利人通知一定要留" : "我們只會用它回覆你，沒有留的話，我們就沒辦法回覆你";
+  $("c-contact-hint").textContent = copyright ? "我們只會用它回覆你，權利人通知一定要留" : "我們只會用它回覆你，沒留就無法回覆";
 }
 document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", syncKind));
 
