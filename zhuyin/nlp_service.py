@@ -5,6 +5,7 @@ from typing import List, Tuple, Dict
 from opencc import OpenCC
 from pypinyin import pinyin, Style
 from zhuyin.de_rules import apply_de_complement, apply_de_particle
+from zhuyin.measure_words import apply_measure_ge
 from zhuyin.tone_sandhi import apply_yi_bu
 
 # Character-by-character traditional->simplified conversion (t2s, no word-level conversion), then hand to pypinyin: its simplified dictionary is more complete than the traditional one.
@@ -87,6 +88,7 @@ def get_pinyin(text: List[str]) -> List[List[Dict[str, str]]]:
         apply_fixed_readings(page, page_zy)
         apply_de_particle(page, page_zy)
         apply_de_complement(page, page_zy)
+        apply_measure_ge(page, page_zy)
         apply_yi_bu(page, page_zy)   # Last: needs the final reading of the next character
         total_res.append([{"char": c, "zy": z} for c, z in zip(page, page_zy)])
     return total_res
