@@ -58,6 +58,13 @@
         "ㄈㄨ˙"
       ],
       "_source": "06 sentence 39"
+    },
+    {
+      "word": "隻",
+      "zy": [
+        "ㄓ"
+      ],
+      "_source": "author approved 2026-12-22; found while checking measure words (OpenCC turns 隻 into 只, which pypinyin reads ㄓˇ)"
     }
   ]
 }

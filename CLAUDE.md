@@ -73,8 +73,8 @@ Executed in this order:
    - Protected words: 著作、著名、顯著、名著、原著、巨著、土著、著稱、卓著、昭著、編著、專著
    - **"論著" was removed** (it wrongly hit "討論著" and "談論著")
 3. **pypinyin on whole segments** (segments split at punctuation, so phrase-level judgement works)
-4. **Taiwan readings table** `taiwan_readings.json`: "差" meaning "difference" -> ㄔㄚ (差不多、差點、差一點、差很多、差太多、差得多); the 傍 of 傍晚 -> ㄅㄤ; "夕" -> ㄒㄧˋ; the 著 of 著急 -> ㄓㄠ; "髮" -> ㄈㄚˇ; the 模 of 模樣 -> ㄇㄛˊ. Extend by adding entries; the later ones came from user reports and were checked against the MOE dictionary
-5. **Fixed-readings word table** `fixed_readings.json`: words pypinyin gets wrong; the reading of the whole word is specified directly (`zy` corresponds to the word character by character, `null` means leave alone). Currently: 處理 -> ㄔㄨˇ ㄌㄧˇ; 這種/那種/哪種 -> 種 ㄓㄨㄥˇ; 睡不著/找不著 -> 著 ㄓㄠˊ; 大夫 -> ㄉㄞˋ ˙ㄈㄨ
+4. **Taiwan readings table** `taiwan_readings.json`: "差" meaning "difference" -> ㄔㄚ (差不多、差點、差一點、差很多、差太多、差得多); the 傍 of 傍晚 -> ㄅㄤ; "夕" -> ㄒㄧˋ; the 著 of 著急 -> ㄓㄠ; "髮" -> ㄈㄚˇ; the 模 of 模樣 -> ㄇㄛˊ. A systematic check of every character OpenCC changes (2026-12-22, approved by the author, verified against the MOE concise dictionary) added single-character entries: 績, 跡, 蹟 -> ㄐㄧ; 馴 -> ㄒㄩㄣˊ; 槓 -> ㄍㄤˋ; 桿 -> ㄍㄢˇ; 髒 -> ㄗㄤ; 籲 -> ㄩˋ; 餾 -> ㄌㄧㄡˋ; 紮 -> ㄓㄚˊ; 僕 -> ㄆㄨˊ; and 乾 -> ㄍㄢ **only when the reading is the wrong ㄍㄢˋ** (an entry may carry `only_when`; 乾坤 and 乾隆 keep ㄑㄧㄢˊ). Extend by adding entries; the later ones came from user reports and were checked against the MOE dictionary
+5. **Fixed-readings word table** `fixed_readings.json`: words pypinyin gets wrong; the reading of the whole word is specified directly (`zy` corresponds to the word character by character, `null` means leave alone). Currently: 處理 -> ㄔㄨˇ ㄌㄧˇ; 這種/那種/哪種 -> 種 ㄓㄨㄥˇ; 睡不著/找不著 -> 著 ㄓㄠˊ; 大夫 -> ㄉㄞˋ ˙ㄈㄨ; 隻 -> ㄓ (OpenCC turns 隻 into 只, which pypinyin reads ㄓˇ)
    - **Kept separate from `taiwan_readings.json`**: the Taiwan table holds cross-strait reading differences (the mainland reading is right, Taiwan differs); this one holds pypinyin errors (unrelated to the strait, e.g. 處理 is chǔlǐ on the mainland too). Keeping them apart shows which entries are Taiwan-specific and which are fixes, and stops the Taiwan table from becoming a junk drawer
    - Every entry carries a `_source`; **words may be added only from the dev sets (06, 07, 08) or user reports, never from errors on the 09 final validation set**
 6. **"地" and "得" particle rules** (`zhuyin/de_rules.py`; the word lists come from general knowledge of Chinese, **not from test sentences**)
@@ -88,7 +88,10 @@ Executed in this order:
      - personal pronoun or 還/就/總/都/也/非 + 得 + verb -> ㄉㄟˇ (我們得回家, 非得你來; time words / adverbs such as 今天, 早, 先 may sit between the pronoun and 得)
      - fixed words left alone: 得到、得了、得意、覺得、記得、值得、曉得、懂得、捨得、顯得、免得
      - rule order: complements first (1, 2), then "must" (3)
-7. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
+7. **Measure word "個" -> neutral tone** (`zhuyin/measure_words.py`; approved by the author 2026-12-22): "個" after a numeral (零〇一二兩三四五六七八九十百千萬 or a digit), 幾, 半, 每, 整, 這, 那 or 哪 -> ㄍㄜ˙ (一個人, 兩個蘋果, 每個孩子). Other uses keep ㄍㄜˋ (個別, 個性, 各個, 高個子). Other measure words (張, 本, 位, 隻 ...) keep their own tones, so this is deliberately limited to 個. Cases such as 是個好學生 are not handled (better to miss than to misjudge)
+8. **Verb "數" (to count) -> ㄕㄨˇ** (`zhuyin/shu_verb.py`; approved by the author 2026-12-22): a "數" that pypinyin read as ㄕㄨˋ becomes ㄕㄨˇ when followed by 了, 到, 錢, 也, 遍, 起, 過, 一數, 一下, 不清, 不完 or 不盡 (他數了這個數, 數一數, 我會數到一百); the second 數 of 數一數 and 數了數 too. Skipped after the end of a compound noun (人數, 次數, 多數, 總數 ...); the noun uses (數學, 數量, 數字, 這個數, 數十年) stay ㄕㄨˋ
+9. **"背" meaning to carry on the back -> ㄅㄟ** (`zhuyin/bei_carry.py`; approved by the author 2026-12-22; the MOE concise dictionary lists ㄅㄟ and ㄅㄟˋ): a "背" that pypinyin read as ㄅㄟˋ becomes ㄅㄟ when followed, directly or after 著 / 起, by 書包, 背包, 包包, 行李, 書袋, 水壺, 籃子 or 竹簍 (小熊背著書包). Other uses stay ㄅㄟˋ (背後, 背景, 背誦, 背叛, 背著手). People are deliberately not included (背著媽媽走 and 背著媽媽偷偷出門 look alike)
+10. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character)
    - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; in A不A -> ˙ㄅㄨ; 差不多 -> ˙ㄅㄨ
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
    - "一" keeps its base tone ㄧ in: 統一、唯一、萬一、十一、之一、專一、單一、劃一; 第一、一月、一號、一樓、星期一、週一、禮拜一、一年級; digits read one by one
@@ -107,8 +110,10 @@ Executed in this order:
 | + "地" rule, 一/不 tone sandhi | 85.5% | 83.8% (83/99) | not measured |
 | + fixed-readings word table | 90.4% | 85.9% (85/99) | not measured |
 | + "得" rule, extended "地" whitelist, "差" in the Taiwan table | 92.8% (77/83) | 90.9% (90/99) | **93.3% (70/75)** (first measurement, not tuned for it) |
+| + 個 neutral tone, 隻, 12 OpenCC-collision characters, verb 數 (2026-12-22) | 94.0% (78/83) | 91.9% (91/99) | 93.3% (70/75) |
+| + 背 (carry) -> ㄅㄟ | 95.2% (79/83) | 91.9% (91/99) | 93.3% (70/75) |
 
-**Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the current pipeline (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
+**Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the pipeline of that date (rules added later, such as 個, 隻, the OpenCC-collision characters, verb 數 and 背, were not re-measured on 09 except once more on 2026-12-22 after all but 背, which gave the same 96.4%; the public figure is still that one) (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
 
 **Extra comparison on 09 (requested by the author, so 09 is no longer a clean validation set)**: adding the MOE dictionary (concise edition, keeping our word tables) = 97.6% (81/83), one more character correct than the current 96.4% (80/83) (the 差 of 時差, ㄔㄚ). The sample is too small for the difference to be statistically meaningful.
 
@@ -252,7 +257,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 
