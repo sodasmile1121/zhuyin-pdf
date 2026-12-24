@@ -21,8 +21,7 @@ from zhuyin.zhuyin_painter import REGULAR, register_fonts
 
 EDGE = 18.0           # keep text this far from the page edge (pt)
 GAP = 6.0             # between a grown region and the next block
-PAD = 4.0             # white backing around the written text
-BACKING_ALPHA = 0.82  # the backing keeps the text readable on top of illustrations without hiding them completely
+PAD = 4.0             # space kept around the written text inside its region
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -203,7 +202,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
 
             # 2. Flow: the rest runs on in reading order in one column over the same background, in the vertical bands that no
             #    picture occupies (first below the last text in place, then on extra pages). A page that is all picture (no band
-            #    tall enough) gets the text on top of the picture, on the white backing.
+            #    tall enough) gets the text on top of the picture.
             if rest:
                 # columns: the two halves of a spread, otherwise the whole width
                 spread = len({half for _, half in placed}) > 1
@@ -269,13 +268,9 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                         continue
                     widths = [sum(t.width for t in ln) for ln, _ in lines]
                     box_w = avail_w if full else max(widths) + 2 * PAD
-                    box_h = sum(h for _, h in lines) + 2 * PAD - size * 0.25
                     bx = x0 + (avail_w - box_w) / 2 if align == "center" else x0
                     top = H - y0                     # reportlab: y grows upwards
-                    c.setFillColor(colors.white)
-                    c.setFillAlpha(BACKING_ALPHA)
-                    c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)
-                    c.setFillAlpha(1)
+                    # no backing: the text sits straight on the original background, like the original text did (author's choice)
                     yy = top - PAD
                     for (ln, h), w in zip(lines, widths):
                         x = bx + PAD + ((box_w - 2 * PAD - w) / 2 if align == "center" else 0)

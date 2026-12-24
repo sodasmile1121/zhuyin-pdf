@@ -10,7 +10,7 @@ A user uploads an existing PDF (a children's book, worksheet or article) and get
 - **Differentiation**: existing tools (波波注音, ToneOZ, Word's phonetic guide) all make users type or paste text themselves. This product works on the **existing PDF**, which removes the whole chore of copying text, cleaning up line breaks and pasting images separately
 - **Positioning**: a niche iLovePDF. Do one thing well; no sign-up; works as soon as the page opens
 - **Usage: desktop browser first** (upload a PDF, download, print). Phones are not a priority and no feature is designed specially for them; at narrow widths the page only needs to not break and not scroll horizontally
-- **What to tell users**: it does not "copy the original layout". It "turns every page into a reading edition with **the picture on top and the zhuyin text below**". Never advertise it as preserving the original layout
+- **Three layouts** (author's decision 2026-12-24; earlier the product only re-laid pages out and never advertised the original layout): **保留原頁** (keep the original page, the default) writes the zhuyin text back onto the original page; **圖上文下** (picture on top, zhuyin text below, the earlier layout); **純文字** (the text only, no pictures). Text that is part of a picture (e.g. a title drawn as artwork) can't get zhuyin in any layout
 
 ## Relationship to the original project
 
@@ -48,6 +48,7 @@ A user uploads an existing PDF (a children's book, worksheet or article) and get
 - `Dockerfile`, `.dockerignore`, `DEPLOY.md`: container image and the step-by-step Cloud Run setup (not yet run against a real project)
 - `static/`: a single page (a minimal single-column design; no comparison image, the author makes marketing material separately; no horizontal scrolling allowed). `tests/`: unit tests. `eval/`, `test_pdfs/`: test files
 - After a successful conversion the backend renders the first output page to a thumbnail (JPEG) with PyMuPDF and stores it next to the result PDF under the same rules (private, expires and is deleted after 24 hours; `GET /api/thumbnail/{id}`). The web page never re-lays-out zhuyin in HTML
+- **Layout choice**: three buttons 保留原頁 / 圖上文下 / 純文字 above the layout numbers (no descriptions under them, author's choice); `mode=keep|reflow|text` on `/api/convert` and `/api/preview` (default keep; anything else -> 422 `invalid_options`)
 - **Layout numbers with a live preview** (`<details id="opts">` under the page selection, collapsed by default): font size (14-32 pt, default 18), line height (1.5-3.0 times the font size, default 1.95) and character gap (0-10 pt extra after every character, default 0). Plain numbers, not sliders; the ranges live in `zhuyin/layout.py` (`LayoutOptions`, `*_RANGE`) and are enforced by the API (`font_pt`, `line_height`, `char_gap` query parameters of `/api/convert` and `/api/preview`; out of range or not a number -> 422 `invalid_options`). The preview shows **one source page at a time** (arrow buttons or a typed page number): the browser cuts that page out with pdf-lib, posts it to `POST /api/preview` and gets a JPEG back (header `X-Output-Pages` says how many output pages the page needs; only the first is shown). Previews store nothing and **do not count against the daily conversion quota**; the only guard is a wide per-IP, per-instance cap of 200 an hour in memory. The page never re-lays-out zhuyin itself. The CSP allows `blob:` images for this. Headings grow with the body size but stop at 36 pt (`HEADING_MAX_PT`, never below the body size) so a 32 pt body doesn't break titles mid-word; the default output is unchanged
 - Page-selection UI: the page-number box appears only when "convert only some pages" is ticked; over 30 pages it is ticked automatically and offers buttons such as "pages 1-30"
 - **Big files (over 20 MB) are converted only in part**: the browser uses pdf-lib (MIT, vendored in `static/vendor/`; licence and origin in `NOTICE`) to slice out the selected pages and uploads just those (the other pages never leave the user's computer). What is uploaded is a new file with pages 1..k; the front end maps the numbers back to the original pages for display. If the slice is still over 20 MB, report an error. For a big file that must be converted whole, ask the user to compress it first (the site has no compression feature)
@@ -132,7 +133,19 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
 
 **The answer keys were corrected against the MOE dictionary (confirmed by the author)**: 著 of 「著急」 -> ㄓㄠ (06), 「髮」 -> ㄈㄚˇ, 模 of 「模樣」 -> ㄇㄛˊ (08); the Taiwan table gained the same three entries. After the correction the 06, 07 and 08 scores did not change (the current pipeline was changed to match).
 
-## Layout (settled: option A, drawn directly with reportlab)
+## Layout: 保留原頁 (default, `zhuyin/overlay_layout.py`)
+
+- Every output page shows the **original page as the background** (same page size) with the rewritten text removed by `apply_redactions` (pictures and line art kept). The text is written back with zhuyin **straight on the background, with no white backing** (author's choice 2026-12-24: readability over busy artwork is the trade-off)
+- Each text block gets a region grown from its original box to the right (to the edge of its half of a spread or the next block beside it) and down (to the next block below the grown width). Sizes follow the layout numbers (body at the chosen size, headings capped at 36 pt)
+- A block that runs over by at most 3 lines is shrunk (down to 75%) to stay in place. Otherwise the blocks stay in place up to that block, and **the rest flows on in reading order**: in one column (each half of a spread on its own), in the vertical bands no sizeable picture covers, first below the last text in place, then on **extra pages with the same background**. A page that is (nearly) all picture gets the flowing text on top of the picture
+- Left as they are on the background (no zhuyin): bordered tables, rotated text, arcs, multi-column vertical text, single-column vertical text. Pages with a picture but no text are copied as they are; blank pages are left out; a file with no text at all is a scan
+- Measured 2026-12-24 on 23 PDFs: a 24-page picture book gives 24 pages (圖上文下: 36); text-heavy pages give about as many pages as 圖上文下
+
+## Layout: 純文字 (`mode=text`)
+
+- The 圖上文下 engine with every picture left out (bordered tables stay, they hold content); picture-only pages disappear and the fallback regions are left out too
+
+## Layout: 圖上文下 (option A, drawn directly with reportlab)
 
 **Module split** (to move to a zhuyin-font approach, only `zhuyin_painter` needs replacing)
 - `document_extractor.py`: extracts content, with text paragraphs and images in reading order
@@ -233,7 +246,7 @@ Principle: **never record file contents or file names**, and collect no personal
 (The site itself is in Traditional Chinese; this lists what it must say.)
 
 - "Polyphonic characters may have a few errors; please have a parent or teacher check" (「破音字可能有少數錯誤，請家長或老師確認」)
-- The output is a re-laid-out reading edition, not the original layout
+- The three layouts (保留原頁 writes the zhuyin text back onto the original page, with extra pages of the same background when it doesn't fit; 圖上文下; 純文字) and that text drawn as part of a picture gets no zhuyin
 - Not supported for now: scanned files, tables without borders
 - **Tables are kept as they are, but the characters in them get no zhuyin**
   (Both notices live on the terms page `/legal` and in the result and error messages, not in the home page footer: the author removed them from the footer to keep it short.)
@@ -293,4 +306,3 @@ Out of scope (until users ask):
 - Accounts, login, payment, ads
 - Batch conversion, online editing of zhuyin, pinyin output
 - OCR for scanned files, table support
-- Keeping the original layout and adding zhuyin on the original PDF
