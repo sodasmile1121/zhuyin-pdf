@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>注音 PDF：把現成的 PDF 變成注音閱讀版</title>
-  <meta name="description" content="上傳 PDF，每一頁整理成圖在上、注音文字在下的閱讀版，免註冊、免費">
+  <title>注音 PDF：幫現成的 PDF 加上注音</title>
+  <meta name="description" content="上傳 PDF，直接在原本的頁面加上注音，也可以排成圖在上、注音文字在下的閱讀版，免註冊、免費">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233e6b55'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white' font-family='serif'%3E注%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css?v=__V__">
 __UMAMI__
@@ -13,7 +13,7 @@ __UMAMI__
   <main>
     <header class="head">
       <h1 class="logo" aria-label="注音 PDF"><span class="logo-in" aria-hidden="true">注<span class="zy"><span class="zy-col"><i>ㄓ</i><i>ㄨ</i></span><span class="zy-t">ˋ</span></span>音<span class="zy"><span class="zy-col"><i>ㄧ</i><i>ㄣ</i></span></span> PDF</span></h1>
-      <p class="lead">上傳 PDF，把每一頁整理成圖在上、注音文字在下的閱讀版</p>
+      <p class="lead">上傳 PDF，直接在原本的頁面加上注音</p>
     </header>
 
     <section class="card" aria-label="轉換">
@@ -35,6 +35,13 @@ __UMAMI__
         <p class="field-msg" id="pages-msg" aria-live="polite">可以用逗號分開多段，用連字號表示範圍</p>
         <div id="chips" class="chips"></div>
       </div>
+
+      <fieldset class="modes">
+        <legend class="field-label">版面</legend>
+        <label class="mode"><input type="radio" name="mode" value="keep" checked><span><b>保留原頁</b></span></label>
+        <label class="mode"><input type="radio" name="mode" value="reflow"><span><b>圖上文下</b></span></label>
+        <label class="mode"><input type="radio" name="mode" value="text"><span><b>純文字</b></span></label>
+      </fieldset>
 
       <details id="opts" class="opts">
         <summary>調整字體大小、行距、字間</summary>

@@ -1,0 +1,97 @@
+"""The three layouts: keep the original page (default), picture on top / text below (reflow), and text only."""
+import os
+import re
+import tempfile
+
+import fitz
+import pytest
+
+import tests.test_api as t
+from zhuyin.document_extractor import ScannedPdfError
+from zhuyin.pipeline import convert_pdf
+
+BOPOMOFO = re.compile(r"[ㄅ-ㄩ]")
+SENT = "小熊撐著一把又大又紅的雨傘，慢慢地走回家。"
+
+
+def _picture(page, rect, color=(0.3, 0.5, 0.8)):
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 40), False)
+    pix.set_rect(pix.irect, tuple(int(c * 255) for c in color))
+    page.insert_image(rect, pixmap=pix)
+
+
+def _doc(*pages):
+    """pages: lists of ("img", rect) / ("text", (x, y), text, size)."""
+    doc = fitz.open()
+    for items in pages:
+        p = doc.new_page(width=600, height=500)
+        for it in items:
+            if it[0] == "img":
+                _picture(p, fitz.Rect(*it[1]))
+            else:
+                p.insert_text(it[1], it[2], fontname="china-t", fontsize=it[3])
+    return doc
+
+
+def _convert(doc, **kw):
+    d = tempfile.mkdtemp()
+    src, out = os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf")
+    doc.save(src)
+    r = convert_pdf(src, out, **kw)
+    return r, fitz.open(out)
+
+
+def test_keep_page_writes_zhuyin_in_place_on_the_original_background():
+    r, out = _convert(_doc([("img", (0, 0, 600, 300)), ("text", (40, 360), SENT, 14)]))
+    assert r["output_pages"] == 1 and len(out) == 1
+    p = out[0]
+    assert (p.rect.width, p.rect.height) == (600, 500)                 # the original page size, not A4
+    assert p.get_images()                                               # the picture is still there
+    words = [w for w in p.get_text("words") if "小" in w[4]]
+    assert words and min(w[1] for w in words) > 300                     # the text is still under the picture, where it was
+    assert BOPOMOFO.search(p.get_text())
+
+
+def test_keep_page_overflow_continues_on_a_page_with_the_same_background_in_reading_order():
+    doc = _doc([("img", (0, 0, 600, 300)), ("text", (40, 470), "第二段在最後。", 16)])
+    doc[0].insert_textbox(fitz.Rect(40, 320, 560, 420), SENT * 6, fontname="china-t", fontsize=14)
+    r, out = _convert(doc)
+    assert r["output_pages"] >= 2
+    assert all(p.get_images() for p in out)                              # every page shows the same picture
+    first, last = out[0].get_text(), out[len(out) - 1].get_text()
+    assert "最" not in first and "最" in last                            # the later block moved on with the rest, so the order holds
+
+
+def test_keep_page_copies_picture_pages_and_skips_blank_ones():
+    r, out = _convert(_doc([("text", (40, 100), SENT, 14)], [("img", (0, 0, 600, 500))], []))
+    assert r["notes"]["image_only_pages"] == [2] and r["notes"]["blank_pages_skipped"] == [3]
+    assert len(out) == 2 and out[1].get_images()
+
+
+def test_keep_page_without_any_text_is_a_scan():
+    with pytest.raises(ScannedPdfError):
+        _convert(_doc([("img", (0, 0, 600, 500))]))
+
+
+def test_text_only_leaves_pictures_out():
+    r, out = _convert(_doc([("img", (0, 0, 600, 300)), ("text", (40, 360), SENT, 14)], [("img", (0, 0, 600, 500))]), mode="text")
+    assert not any(p.get_images() for p in out)
+    assert BOPOMOFO.search(out[0].get_text())
+    assert r["notes"]["image_only_pages"] == [2] and r["notes"]["blank_pages_skipped"] == []
+
+
+def test_reflow_still_puts_the_picture_on_an_a4_page():
+    r, out = _convert(_doc([("img", (0, 0, 600, 300)), ("text", (40, 360), SENT, 14)]), mode="reflow")
+    assert round(out[0].rect.width) == 595 and out[0].get_images()
+
+
+class TestApi(t.ApiTest):
+    def test_modes_and_bad_mode(self):
+        pdf = _doc([("img", (0, 0, 600, 300)), ("text", (40, 360), SENT, 14)]).tobytes()
+        for m in ("", "&mode=keep", "&mode=reflow", "&mode=text"):
+            r = self.client.post("/api/convert?font_pt=18" + m, content=pdf, headers=t.PDF)
+            assert r.status_code == 200, (m, r.text)
+            pv = self.client.post("/api/preview?pages=1" + m, content=pdf, headers=t.PDF)
+            assert pv.status_code == 200 and pv.content[:2] == b"\xff\xd8", m
+        bad = self.client.post("/api/convert?mode=fancy", content=pdf, headers=t.PDF)
+        assert bad.status_code == 422 and self.error_code(bad) == "invalid_options"

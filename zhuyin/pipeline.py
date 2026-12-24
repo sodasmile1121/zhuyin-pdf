@@ -1,26 +1,49 @@
 from zhuyin.nlp_service import get_pinyin
 from zhuyin.document_extractor import TextBlock, extract_document
 from zhuyin.layout import LayoutOptions, Typesetter
+from zhuyin.overlay_layout import render_keep_page
 from typing import Optional
 from zhuyin.zhuyin_painter import StackedZhuyinPainter
 
 
 PREVIEW_CHARS = 10
+MODES = ("keep", "reflow", "text")   # keep: the original page with zhuyin written back in place (default); reflow: picture on top, text below; text: the text only, no pictures
 
 
-def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None) -> dict:
+def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None,
+                mode: str = "keep") -> dict:
     """Uploaded PDF -> PDF with zhuyin (re-laid-out, images kept).
     pages: page numbers of the source PDF to convert, e.g. "1-5, 8, 10-12"; None means all (at most 30 selected pages, otherwise PageSelectionError is raised).
     Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages, pages that are only a picture)."""
+    annotate = lambda text: get_pinyin([text])[0]
+    if mode == "keep":
+        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options)
+        return {
+            "status": "success",
+            "preview": r["first_text"][:PREVIEW_CHARS],
+            "char_zy": annotate(r["first_text"])[:PREVIEW_CHARS],
+            "total_pages": r["total_pages"],
+            "source_pages": r["selected"],
+            "output_pages": sum(r["counts"]),
+            "notes": {
+                "tables_kept_as_image": r["tables"],
+                "regions_kept_as_image": r["regions"],
+                "blank_pages_skipped": r["blank"],
+                "image_only_pages": r["image_only"],
+            },
+        }
     info, log = {}, []
     content = extract_document(input_path, log=log, pages=pages, info=info)   # scanned files raise ScannedPdfError
-    annotate = lambda text: get_pinyin([text])[0]
+    with_text = {pc.src_no for pc in content if pc.texts}
+    # source pages that carry a picture but no text (scans, pure images): copied as pictures without zhuyin (left out in the text-only mode)
+    image_only = sorted({pc.src_no for pc in content if pc.images and not pc.texts and pc.flow is None} - with_text)
+    with_content = sorted({pc.src_no for pc in content})
+    if mode == "text":                     # text only: pictures are left out (bordered tables stay, they hold content); picture-only pages disappear
+        for pc in content:
+            pc.images = []
+        content = [pc for pc in content if pc.texts or pc.flow]
     counts = Typesetter(StackedZhuyinPainter(), annotate, options).render(content, output_path)
     first = next(t for p in content for t in p.texts)
-    with_content = sorted({pc.src_no for pc in content})
-    with_text = {pc.src_no for pc in content if pc.texts}
-    # source pages that carry a picture but no text (scans, pure images): they are copied into the output as pictures, without zhuyin
-    image_only = sorted({pc.src_no for pc in content if pc.images and not pc.texts and pc.flow is None} - with_text)
     return {
         "status": "success",
         "preview": first.text[:PREVIEW_CHARS],
@@ -30,7 +53,8 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
         "output_pages": sum(counts),
         "notes": {
             "tables_kept_as_image": sum(1 for r in log if r["reason"] == "有框線表格"),
-            "regions_kept_as_image": sum(1 for r in log if r["reason"] != "有框線表格"),
+            # in the text-only mode those regions are pictures like any other and are left out
+            "regions_kept_as_image": 0 if mode == "text" else sum(1 for r in log if r["reason"] != "有框線表格"),
             "blank_pages_skipped": [p for p in info["selected_pages"] if p not in with_content],
             "image_only_pages": image_only,
         },

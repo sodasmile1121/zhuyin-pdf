@@ -31,6 +31,7 @@ from app.log import log_event
 from app.runner import ConvertError, run_conversion
 from app.storage import GcsStorage, LocalStorage
 from zhuyin.layout import LayoutOptions
+from zhuyin.pipeline import MODES
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
@@ -153,7 +154,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/convert")
     async def convert(request: Request, pages: Optional[str] = None, font_pt: Optional[str] = None,
-                      line_height: Optional[str] = None, char_gap: Optional[str] = None):
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None):
         started = time.monotonic()
         trace = (request.headers.get("x-cloud-trace-context") or "").split("/")[0] or None
         request_id = secrets.token_hex(4)                       # 8 random characters, unrelated to the file contents or the user
@@ -170,6 +171,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             layout_opts = _parse_options(font_pt, line_height, char_gap)
         except ValueError as e:
             return fail("invalid_options", str(e), 422)
+        mode = mode or "keep"
+        if mode not in MODES:
+            return fail("invalid_options", "版面只能選「保留原頁」、「圖上文下」或「純文字」", 422)
+        fields["mode"] = mode
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
             return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
@@ -204,7 +209,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 result = await asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated,
-                    options=layout_opts)
+                    options=layout_opts, mode=mode)
             except RateLimited as e:
                 resets = e.resets_at.isoformat()
                 msg = ("今天的免費次數用完了，請明天再來" if e.scope == "ip"
@@ -255,7 +260,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/preview")
     async def preview(request: Request, pages: Optional[str] = "1", font_pt: Optional[str] = None,
-                      line_height: Optional[str] = None, char_gap: Optional[str] = None):
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None):
         """Render the first output page of the (already sliced, usually one-page) PDF as a JPEG so the user can see the layout numbers at work.
         Nothing is stored and the daily conversion quota is not used."""
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
@@ -264,6 +269,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             layout_opts = _parse_options(font_pt, line_height, char_gap)
         except ValueError as e:
             return _error("invalid_options", str(e), 422)
+        mode = mode or "keep"
+        if mode not in MODES:
+            return _error("invalid_options", "版面只能選「保留原頁」、「圖上文下」或「純文字」", 422)
         ip = _client_ip(request, cfg.trust_proxy_header)
         now = time.monotonic()
         hits = [t for t in preview_hits.get(ip, []) if now - t < 3600]
@@ -299,7 +307,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 await asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=lambda info: None,
-                    options=layout_opts)
+                    options=layout_opts, mode=mode)
             except ConvertError as e:
                 if e.code != "scanned_pdf":
                     return _error(e.code, e.message, e.status, e.details)

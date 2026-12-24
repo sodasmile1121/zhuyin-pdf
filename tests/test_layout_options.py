@@ -16,7 +16,7 @@ def _pages(tmp_path, **opts):
         page.insert_text((50, 40 + i * 24), "小熊撐著一把又大又紅的雨傘，慢慢地走回家。", fontname="china-t", fontsize=14)
     src.write_bytes(doc.tobytes())
     out = tmp_path / "out.pdf"
-    convert_pdf(str(src), str(out), options=LayoutOptions(**opts) if opts else None)
+    convert_pdf(str(src), str(out), options=LayoutOptions(**opts) if opts else None, mode="reflow")
     return fitz.open(str(out))
 
 
@@ -74,6 +74,6 @@ class TestApi(t.ApiTest):
 
 def test_headings_stop_growing_at_36pt(tmp_path):
     out = tmp_path / "out.pdf"
-    convert_pdf("eval/02_story.pdf", str(out), options=LayoutOptions(body_pt=32, line_height=3, char_gap=10))
+    convert_pdf("eval/02_story.pdf", str(out), options=LayoutOptions(body_pt=32, line_height=3, char_gap=10), mode="reflow")
     sizes = [s["size"] for p in fitz.open(str(out)) for b in p.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     assert max(sizes) <= 36.01 and 32 in [round(x) for x in sizes]

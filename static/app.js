@@ -192,7 +192,9 @@ function readOptions() {
     if (v !== o.def) custom = true;
     parts.push(`${o.q}=${v}`);
   }
-  return { ok: true, custom, query: custom ? parts.join("&") : "" };
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  if (mode !== "keep") { custom = true; parts.push(`mode=${mode}`); }
+  return { ok: true, custom, mode, query: custom ? parts.join("&") : "" };
 }
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
@@ -274,6 +276,7 @@ async function pvRender() {
 }
 $("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
+document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => pvSchedule(0)));
 $("pv-page").addEventListener("input", () => pvSchedule(450));
 $("pv-prev").addEventListener("click", () => { $("pv-page").value = Math.max(1, (Number($("pv-page").value) || pv.page) - 1); pvSchedule(0); });
 $("pv-next").addEventListener("click", () => { $("pv-page").value = Math.min(pv.total || 9999, (Number($("pv-page").value) || pv.page) + 1); pvSchedule(0); });
@@ -287,7 +290,7 @@ async function convert() {
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
-  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom });
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF` });
