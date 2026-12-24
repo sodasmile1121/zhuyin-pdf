@@ -19,6 +19,7 @@ FULLWIDTH_PUNCT = OPENING | CLOSING | set("～…—‧·﹏")
 BODY_PT = 18.0
 MARGIN = 50.0
 SIZE_RATIO_MIN, SIZE_RATIO_MAX = 0.7, 1.8
+HEADING_MAX_PT = 36.0     # headings grow with the body size but stop here (a 32 pt body would otherwise make 57 pt titles that break mid-word); never below the body size
 LINE_HEIGHT_ANNOTATED = 1.95
 LINE_HEIGHT_PLAIN = 1.5
 IMAGE_MAX_HEIGHT_FRACTION = 0.6   # upper bound of the image area's natural size (fraction of available height)
@@ -181,6 +182,8 @@ class Typesetter:
                 continue
             ratio = min(SIZE_RATIO_MAX, max(SIZE_RATIO_MIN, e.size / body))
             size = self.opts.body_pt * ratio
+            if ratio > 1:
+                size = min(size, max(self.opts.body_pt, HEADING_MAX_PT))
             block = self._break_lines(self._tokens(e.text, size), content_w, size)
             for k, ln in enumerate(block):
                 annotated = any(t.kind == "han" for t in ln)

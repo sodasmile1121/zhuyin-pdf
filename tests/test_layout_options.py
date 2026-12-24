@@ -70,3 +70,10 @@ class TestApi(t.ApiTest):
         r = self.client.post("/api/preview", content=t.make_scanned(), headers=t.PDF)      # a picture-only page is shown as it is
         assert r.status_code == 200 and r.headers["x-image-only"] == "1" and r.content[:2] == b"\xff\xd8"
         assert self.error_code(self.client.post("/api/preview?pages=9", content=t.make_pdf(1), headers=t.PDF)) == "page_selection_invalid"
+
+
+def test_headings_stop_growing_at_36pt(tmp_path):
+    out = tmp_path / "out.pdf"
+    convert_pdf("eval/02_story.pdf", str(out), options=LayoutOptions(body_pt=32, line_height=3, char_gap=10))
+    sizes = [s["size"] for p in fitz.open(str(out)) for b in p.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+    assert max(sizes) <= 36.01 and 32 in [round(x) for x in sizes]

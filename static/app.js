@@ -222,7 +222,10 @@ async function pvLoad() {      // load the chosen PDF once in the browser (pdf-l
   } catch (e) {
     throw { message: /encrypt/i.test(String(e && e.message)) ? "這份 PDF 有密碼保護，請先解除密碼再上傳" : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
   }
-  pv.file = chosen; pv.total = pv.doc.getPageCount();
+  let count = 0;
+  try { count = pv.doc.getPageCount(); } catch (e) { count = 0; }      // a damaged file can load as an empty shell
+  if (!count) { pv.doc = null; throw { message: "這個檔案打不開，可能不是 PDF 或已經損壞" }; }
+  pv.file = chosen; pv.total = count;
   pvNav();
   return pv.doc;
 }
