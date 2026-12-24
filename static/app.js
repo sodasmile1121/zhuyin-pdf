@@ -137,6 +137,7 @@ function showResult(body) {
   $("download").href = body.download_url;
   track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
   show("result", true);
+  pvReset();
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -173,13 +174,117 @@ async function slicePages(file, spec) {
   return { blob: new Blob([bytes], { type: "application/pdf" }), pages: r.list };
 }
 
+/* ---------- Layout numbers (font size, line height, character gap) and the one-page preview ---------- */
+const OPTS = [
+  { id: "o-font", q: "font_pt", name: "字體大小", min: 14, max: 32, def: 18 },
+  { id: "o-line", q: "line_height", name: "行距", min: 1.5, max: 3, def: 1.95 },
+  { id: "o-gap", q: "char_gap", name: "字間", min: 0, max: 10, def: 0 },
+];
+/* Returns {ok, msg, query, custom}: query is "font_pt=..&line_height=..&char_gap=.." (empty when everything is at the default) */
+function readOptions() {
+  const parts = [];
+  let custom = false;
+  for (const o of OPTS) {
+    const el = $(o.id), raw = el.value.trim(), v = Number(raw);
+    const bad = raw === "" || !Number.isFinite(v) || v < o.min || v > o.max;
+    el.classList.toggle("bad", bad);
+    if (bad) return { ok: false, msg: `${o.name}要在 ${o.min} 到 ${o.max} 之間` };
+    if (v !== o.def) custom = true;
+    parts.push(`${o.q}=${v}`);
+  }
+  return { ok: true, custom, query: custom ? parts.join("&") : "" };
+}
+function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
+
+const pv = { doc: null, file: null, total: 0, page: 1, timer: null, ctl: null, url: null, seq: 0 };
+function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
+function pvNav() {
+  $("pv-prev").disabled = pv.page <= 1;
+  $("pv-next").disabled = !pv.total || pv.page >= pv.total;
+  setText($("pv-total"), pv.total ? `（共 ${pv.total} 頁）` : "");
+  $("pv-page").max = pv.total || "";
+}
+function pvReset() {           // a new file was chosen
+  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1;
+  $("pv-page").value = 1;
+  $("pv-img").hidden = true;
+  pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
+  pvNav();
+  if (chosen && $("opts").open) pvSchedule(0);
+}
+function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
+
+async function pvLoad() {      // load the chosen PDF once in the browser (pdf-lib), only to cut single pages out of it
+  if (pv.doc && pv.file === chosen) return pv.doc;
+  await loadPdfLib();
+  try {
+    pv.doc = await window.PDFLib.PDFDocument.load(new Uint8Array(await chosen.arrayBuffer()));
+  } catch (e) {
+    throw { message: /encrypt/i.test(String(e && e.message)) ? "這份 PDF 有密碼保護，請先解除密碼再上傳" : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
+  }
+  pv.file = chosen; pv.total = pv.doc.getPageCount();
+  pvNav();
+  return pv.doc;
+}
+
+async function pvRender() {
+  if (!chosen || !$("opts").open) return;
+  const o = readOptions();
+  showOptMsg(o.ok ? "" : o.msg);
+  if (!o.ok) return;
+  const my = ++pv.seq;
+  if (pv.ctl) pv.ctl.abort();
+  const ctl = (pv.ctl = new AbortController());
+  pvNote("產生預覽中⋯");
+  try {
+    const doc = await pvLoad();
+    if (my !== pv.seq) return;
+    const want = Math.floor(Number($("pv-page").value));
+    if (!(want >= 1)) { pvNote("頁碼要從 1 開始", true); return; }
+    if (want > pv.total) { pvNote(`這份 PDF 只有 ${pv.total} 頁`, true); return; }
+    pv.page = want; pvNav();
+    const one = await window.PDFLib.PDFDocument.create();
+    (await one.copyPages(doc, [want - 1])).forEach((p) => one.addPage(p));
+    const body = new Blob([await one.save()], { type: "application/pdf" });
+    if (my !== pv.seq) return;
+    const resp = await fetch("/api/preview?pages=1" + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
+    if (my !== pv.seq) return;
+    if (!resp.ok) {
+      let msg = "預覽失敗了，請稍後再試";
+      try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }
+      $("pv-img").hidden = true;
+      pvNote(msg, true);
+      return;
+    }
+    const n = Number(resp.headers.get("X-Output-Pages")) || 1;
+    const url = URL.createObjectURL(await resp.blob());
+    if (my !== pv.seq) { URL.revokeObjectURL(url); return; }
+    if (pv.url) URL.revokeObjectURL(pv.url);
+    pv.url = url;
+    $("pv-img").src = url; $("pv-img").hidden = false;
+    pvNote(n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    $("pv-img").hidden = true;
+    pvNote((err && err.message) || "預覽失敗了，請稍後再試", true);
+  }
+}
+$("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
+OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
+$("pv-page").addEventListener("input", () => pvSchedule(450));
+$("pv-prev").addEventListener("click", () => { $("pv-page").value = Math.max(1, (Number($("pv-page").value) || pv.page) - 1); pvSchedule(0); });
+$("pv-next").addEventListener("click", () => { $("pv-page").value = Math.min(pv.total || 9999, (Number($("pv-page").value) || pv.page) + 1); pvSchedule(0); });
+$("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); showOptMsg(""); pvSchedule(0); });
+
 async function convert() {
   if (!chosen) return;
   resetMessages();
+  const lay = readOptions();
+  if (!lay.ok) { $("opts").open = true; showOptMsg(lay.msg); return; }
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
-  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576 });
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF` });
@@ -204,10 +309,10 @@ async function convert() {
       return;
     }
   }
-  upload(body, pagesParam, pageMap);
+  upload(body, pagesParam, pageMap, lay.query);
 }
 
-function upload(file, pagesParam, pageMap) {
+function upload(file, pagesParam, pageMap, layoutQuery) {
   $("go").dataset.busy = "1";
   $("go").disabled = true;
   const bar = $("bar"), text = $("status-text");
@@ -216,7 +321,8 @@ function upload(file, pagesParam, pageMap) {
   show("status", true);
 
   const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/convert" + (pagesParam ? "?pages=" + encodeURIComponent(pagesParam) : ""));
+  const qs = [pagesParam ? "pages=" + encodeURIComponent(pagesParam) : "", layoutQuery || ""].filter(Boolean).join("&");
+  xhr.open("POST", "/api/convert" + (qs ? "?" + qs : ""));
   xhr.setRequestHeader("Content-Type", "application/pdf");
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = Math.round(e.loaded / e.total * 100); text.textContent = `上傳中 ${bar.value}%`; } };
   xhr.upload.onload = () => { bar.classList.add("indeterminate"); setText(text, "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"); };

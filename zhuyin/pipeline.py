@@ -1,6 +1,6 @@
 from zhuyin.nlp_service import get_pinyin
 from zhuyin.document_extractor import TextBlock, extract_document
-from zhuyin.layout import Typesetter
+from zhuyin.layout import LayoutOptions, Typesetter
 from typing import Optional
 from zhuyin.zhuyin_painter import StackedZhuyinPainter
 
@@ -8,14 +8,14 @@ from zhuyin.zhuyin_painter import StackedZhuyinPainter
 PREVIEW_CHARS = 10
 
 
-def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None) -> dict:
+def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None) -> dict:
     """Uploaded PDF -> PDF with zhuyin (re-laid-out, images kept).
     pages: page numbers of the source PDF to convert, e.g. "1-5, 8, 10-12"; None means all (at most 30 selected pages, otherwise PageSelectionError is raised).
     Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages, pages that are only a picture)."""
     info, log = {}, []
     content = extract_document(input_path, log=log, pages=pages, info=info)   # scanned files raise ScannedPdfError
     annotate = lambda text: get_pinyin([text])[0]
-    counts = Typesetter(StackedZhuyinPainter(), annotate).render(content, output_path)
+    counts = Typesetter(StackedZhuyinPainter(), annotate, options).render(content, output_path)
     first = next(t for p in content for t in p.texts)
     with_content = sorted({pc.src_no for pc in content})
     with_text = {pc.src_no for pc in content if pc.texts}

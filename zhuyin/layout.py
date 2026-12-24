@@ -28,6 +28,29 @@ MIN_LINES_LAST_PAGE = 3
 INLINE_IMAGE_MAX_ENLARGE = 1.5     # maximum enlargement for images kept in reading order (tables)
 
 
+# ---- layout options chosen by the user (numbers; the same ranges are enforced by the API and the page) ----
+FONT_PT_RANGE = (14.0, 32.0)        # body font size in pt
+LINE_HEIGHT_RANGE = (1.5, 3.0)      # line height as a multiple of the font size (lines that carry zhuyin)
+CHAR_GAP_RANGE = (0.0, 10.0)        # extra space after every character in pt
+
+
+@dataclass
+class LayoutOptions:
+    body_pt: float = None
+    line_height: float = None
+    char_gap: float = 0.0
+
+    def __post_init__(self):
+        if self.body_pt is None: self.body_pt = BODY_PT                  # read at construction time so scripts may still change layout.BODY_PT
+        if self.line_height is None: self.line_height = LINE_HEIGHT_ANNOTATED
+
+    def validate(self) -> None:
+        for name, (lo, hi), label in (("body_pt", FONT_PT_RANGE, "字體大小"), ("line_height", LINE_HEIGHT_RANGE, "行距"), ("char_gap", CHAR_GAP_RANGE, "字間")):
+            v = getattr(self, name)
+            if not isinstance(v, (int, float)) or v != v or not (lo <= v <= hi):
+                raise ValueError(f"{label}要在 {lo:g} 到 {hi:g} 之間")
+
+
 # ---- text-only pages flow into each other ----
 SENTENCE_END = set("。！？!?」』…")
 JOIN_MIN_CHARS = 15      # a block shorter than this is more likely a heading than a paragraph cut by the page break
@@ -96,8 +119,9 @@ class Token:
 
 
 class Typesetter:
-    def __init__(self, painter, annotate: Callable[[str], List[dict]]):
+    def __init__(self, painter, annotate: Callable[[str], List[dict]], options: LayoutOptions = None):
         """annotate(text) -> [{"char":..., "zy":...}, ...], one entry per character of text."""
+        self.opts = options or LayoutOptions()
         self.painter = painter
         self.annotate = annotate
 
@@ -109,9 +133,9 @@ class Typesetter:
         while i < len(items):
             ch, zy = items[i]["char"], items[i]["zy"]
             if zy:
-                toks.append(Token("han", ch, zy, self.painter.cell_width(size)))
+                toks.append(Token("han", ch, zy, self.painter.cell_width(size) + self.opts.char_gap))
             elif ch in FULLWIDTH_PUNCT:
-                toks.append(Token("punct", ch, "", size))
+                toks.append(Token("punct", ch, "", size + self.opts.char_gap))
             elif ch.isascii() and ch.isalnum():
                 j = i
                 while j + 1 < len(items) and items[j + 1]["char"].isascii() and items[j + 1]["char"].isalnum() and not items[j + 1]["zy"]:
@@ -122,7 +146,7 @@ class Typesetter:
             elif ch == " ":
                 toks.append(Token("space", ch, "", size * 0.3))
             else:
-                toks.append(Token("other", ch, "", pdfmetrics.stringWidth(ch, REGULAR, size) + size * 0.08))
+                toks.append(Token("other", ch, "", pdfmetrics.stringWidth(ch, REGULAR, size) + size * 0.08 + self.opts.char_gap))
             i += 1
         return toks
 
@@ -153,14 +177,14 @@ class Typesetter:
                 h = w * e.height_pt / e.width_pt
                 if h > avail * 0.9:
                     w, h = w * avail * 0.9 / h, avail * 0.9
-                lines.append(Line([], BODY_PT, "left", h + BODY_PT * 0.4, image=e, img_w=w, img_h=h))
+                lines.append(Line([], self.opts.body_pt, "left", h + self.opts.body_pt * 0.4, image=e, img_w=w, img_h=h))
                 continue
             ratio = min(SIZE_RATIO_MAX, max(SIZE_RATIO_MIN, e.size / body))
-            size = BODY_PT * ratio
+            size = self.opts.body_pt * ratio
             block = self._break_lines(self._tokens(e.text, size), content_w, size)
             for k, ln in enumerate(block):
                 annotated = any(t.kind == "han" for t in ln)
-                h = size * (LINE_HEIGHT_ANNOTATED if annotated else LINE_HEIGHT_PLAIN)
+                h = size * (self.opts.line_height if annotated else self.opts.line_height * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED)
                 if k == len(block) - 1:
                     h += size * 0.7
                 lines.append(Line(ln, size, e.align, h))
@@ -188,7 +212,7 @@ class Typesetter:
         W, H = A4
         content_w = W - 2 * MARGIN
         avail = H - 2 * MARGIN
-        gap = BODY_PT * 0.6
+        gap = self.opts.body_pt * 0.6
         c = canvas.Canvas(out_path, pagesize=A4)
         counts = [0] * len(pages)
 

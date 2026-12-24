@@ -30,6 +30,7 @@ from app.limits import FirestoreLimiter, InMemoryLimiter, RateLimited
 from app.log import log_event
 from app.runner import ConvertError, run_conversion
 from app.storage import GcsStorage, LocalStorage
+from zhuyin.layout import LayoutOptions
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
@@ -59,6 +60,22 @@ _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
 FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 THUMB_DPI = 90
+PREVIEW_DPI = 110
+PREVIEW_PER_HOUR = 200                           # a wide safety cap per IP and instance, only to stop scripts hammering the preview (previews don't use the daily conversion quota)
+
+
+def _parse_options(font_pt, line_height, char_gap) -> Optional[LayoutOptions]:
+    """Layout numbers from the query string; None when none was given (defaults). Raises ValueError with a user-facing message."""
+    if font_pt is None and line_height is None and char_gap is None:
+        return None
+    try:
+        opts = LayoutOptions(body_pt=float(font_pt) if font_pt not in (None, "") else None,
+                             line_height=float(line_height) if line_height not in (None, "") else None,
+                             char_gap=float(char_gap) if char_gap not in (None, "") else 0.0)
+    except (TypeError, ValueError):
+        raise ValueError("字體大小、行距和字間要填數字")
+    opts.validate()
+    return opts
 PURGE_INTERVAL_SEC = 3600
 
 
@@ -122,7 +139,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' https://cloud.umami.is; connect-src 'self' https://cloud.umami.is "
-            "https://gateway.umami.is; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'")
+            "https://gateway.umami.is; img-src 'self' data: blob:; style-src 'self'; frame-ancestors 'none'")
         return response
 
     @app.get("/healthz")
@@ -135,7 +152,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/convert")
-    async def convert(request: Request, pages: Optional[str] = None):
+    async def convert(request: Request, pages: Optional[str] = None, font_pt: Optional[str] = None,
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None):
         started = time.monotonic()
         trace = (request.headers.get("x-cloud-trace-context") or "").split("/")[0] or None
         request_id = secrets.token_hex(4)                       # 8 random characters, unrelated to the file contents or the user
@@ -148,6 +166,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
             return fail("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
+        try:
+            layout_opts = _parse_options(font_pt, line_height, char_gap)
+        except ValueError as e:
+            return fail("invalid_options", str(e), 422)
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
             return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
@@ -181,7 +203,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
                 result = await asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
-                    validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated)
+                    validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated,
+                    options=layout_opts)
             except RateLimited as e:
                 resets = e.resets_at.isoformat()
                 msg = ("今天的免費次數用完了，請明天再來" if e.scope == "ip"
@@ -225,6 +248,68 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             }, headers={"Cache-Control": "no-store"})
         except Exception:
             return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    preview_hits: dict = {}
+
+    @app.post("/api/preview")
+    async def preview(request: Request, pages: Optional[str] = "1", font_pt: Optional[str] = None,
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None):
+        """Render the first output page of the (already sliced, usually one-page) PDF as a JPEG so the user can see the layout numbers at work.
+        Nothing is stored and the daily conversion quota is not used."""
+        if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
+            return _error("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
+        try:
+            layout_opts = _parse_options(font_pt, line_height, char_gap)
+        except ValueError as e:
+            return _error("invalid_options", str(e), 422)
+        ip = _client_ip(request, cfg.trust_proxy_header)
+        now = time.monotonic()
+        hits = [t for t in preview_hits.get(ip, []) if now - t < 3600]
+        if len(hits) >= PREVIEW_PER_HOUR:
+            return _error("rate_limited", "預覽太頻繁了，請稍後再試", 429)
+        hits.append(now)
+        preview_hits[ip] = hits
+        if len(preview_hits) > 5000:                     # keep the table small
+            for k in [k for k, v in preview_hits.items() if not v or now - v[-1] >= 3600]:
+                preview_hits.pop(k, None)
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
+            return _error("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限", 413)
+        tmp = tempfile.mkdtemp(prefix="zhuyin_pv_")
+        try:
+            in_path, out_path = os.path.join(tmp, "in.pdf"), os.path.join(tmp, "out.pdf")
+            size, head = 0, b""
+            with open(in_path, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > cfg.max_file_bytes:
+                        return _error("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限", 413)
+                    if len(head) < 1024:
+                        head += chunk[:1024 - len(head)]
+                    f.write(chunk)
+            if b"%PDF-" not in head:
+                return _error("not_pdf", "這不是 PDF 檔案，請選擇 .pdf 檔", 400)
+            try:
+                await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
+            except asyncio.TimeoutError:
+                return _error("busy", "目前使用的人比較多，請過一分鐘再試一次", 503)
+            try:
+                await asyncio.to_thread(
+                    run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
+                    validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=lambda info: None,
+                    options=layout_opts)
+            except ConvertError as e:
+                return _error(e.code, e.message, e.status, e.details)
+            finally:
+                slots.release()
+            with fitz.open(out_path) as out_doc:
+                n = len(out_doc)
+                jpg = out_doc[0].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
+            return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Output-Pages": str(n)})
+        except Exception:
+            return _error("server_error", "預覽時發生了預期之外的錯誤，請稍後再試", 500)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

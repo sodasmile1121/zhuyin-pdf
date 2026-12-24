@@ -48,6 +48,30 @@ h1.logo { display: inline-block; margin: 0; padding: 4px; border: 1px solid var(
 .check small { display: block; color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .pages-box { padding: 14px 16px; border-radius: 2px; background: var(--amber-soft); border: 1px solid var(--amber-line); }
 .pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #thumb[hidden], #result-note[hidden] { display: none; }
+.opts { border: 1px solid var(--line); border-radius: 2px; background: #fff; }
+.opts summary { cursor: pointer; padding: 12px 16px; font-weight: 600; color: var(--green-dark); }
+.opts-body { padding: 4px 16px 16px; display: grid; gap: 14px; }
+.pv-frame { min-height: 160px; display: grid; place-items: center; background: var(--green-soft); border: 1px solid var(--line); padding: 8px; }
+.pv-img { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+.pv-img[hidden] { display: none; }
+.pv-note { color: var(--muted); font-size: .88rem; text-align: center; }
+.pv-note.bad { color: var(--red); }
+.pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
+.pv-btn { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; border: 1px solid var(--green); border-radius: 2px; background: #fff; color: var(--green-dark); cursor: pointer; }
+.pv-btn:disabled { opacity: .4; cursor: default; }
+.pv-page { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.pv-page span { font-size: .88rem; color: var(--muted); }
+.pv-page input { width: 4.2em; text-align: center; }
+.opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.opt { display: grid; gap: 6px; align-content: start; }
+.opt-name { font-weight: 600; }
+.opt-in { display: flex; align-items: center; gap: 6px; }
+.opt-in input { width: 100%; min-width: 0; text-align: center; }
+.opt small { color: var(--muted); font-size: .8rem; }
+input[type=number] { font: inherit; font-size: 1rem; padding: 8px 6px; border: 1px solid #aebdb3; border-radius: 2px; background: #fff; color: var(--ink); }
+input[type=number]:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
+input[type=number].bad { border-color: var(--red); }
+.field-msg[hidden] { display: none; }
 .field-label { display: block; font-weight: 600; margin-bottom: 8px; }
 input[type=text], input[type=email] { width: 100%; font: inherit; font-size: 1rem; padding: 10px 12px; border: 1px solid #aebdb3; border-radius: 2px; background: #fff; color: var(--ink); }
 input[type=text]:focus, input[type=email]:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
@@ -169,6 +193,11 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
 
 @media (max-width: 520px) {
   body { font-size: 15px; }
+  .opt small { display: none; }
+  .pv-nav { gap: 8px; }
+  .pv-page { gap: 4px; }
+  .pv-page input { width: 3.4em; }
+  .opts summary { font-size: clamp(12px, calc((100vw - 90px) / 17), 15px); }
   main { padding-top: 28px; padding-bottom: 88px; }      /* room so the floating feedback button doesn't cover the footer text */
   .logo-in { font-size: 1.9rem; padding: 8px 14px 10px; }
   .card { padding: 16px; }
