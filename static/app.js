@@ -54,13 +54,13 @@ function setFile(f) {
   chosen = f || null;
   $("drop").classList.toggle("has-file", !!f);
   if (!f) {
-    $("file-label").textContent = "按這裡選擇 PDF，或把檔案拖到這裡";
-    $("file-hint").textContent = `檔案大小上限 ${MAX_MB} MB`;
+    setText($("file-label"), "按這裡選擇 PDF，或把檔案拖到這裡");
+    setText($("file-hint"), `檔案大小上限 ${MAX_MB} MB`);
   } else {
     $("file-label").textContent = f.name;
-    $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`;
+    setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`);
     if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
-      $("file-hint").textContent = `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB，請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`;
+      setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB，請在下面選要轉換的頁碼，只會上傳你選的那幾頁（其他頁不會離開你的電腦）`);
       $("partial").checked = true;
     }
   }
