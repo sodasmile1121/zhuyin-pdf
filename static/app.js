@@ -262,7 +262,7 @@ async function pvRender() {
     if (pv.url) URL.revokeObjectURL(pv.url);
     pv.url = url;
     $("pv-img").src = url; $("pv-img").hidden = false;
-    pvNote(n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
+    pvNote(resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音" : n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;

@@ -65,5 +65,8 @@ class TestApi(t.ApiTest):
     def test_preview_errors(self):
         assert self.client.post("/api/preview?font_pt=5", content=t.make_pdf(1), headers=t.PDF).status_code == 422
         assert self.error_code(self.client.post("/api/preview", content=b"hello", headers=t.PDF)) == "not_pdf"
-        assert self.error_code(self.client.post("/api/preview", content=t.make_scanned(), headers=t.PDF)) == "scanned_pdf"
+        blank = fitz.open(); blank.new_page()
+        assert self.error_code(self.client.post("/api/preview", content=blank.tobytes(), headers=t.PDF)) == "blank_page"
+        r = self.client.post("/api/preview", content=t.make_scanned(), headers=t.PDF)      # a picture-only page is shown as it is
+        assert r.status_code == 200 and r.headers["x-image-only"] == "1" and r.content[:2] == b"\xff\xd8"
         assert self.error_code(self.client.post("/api/preview?pages=9", content=t.make_pdf(1), headers=t.PDF)) == "page_selection_invalid"
