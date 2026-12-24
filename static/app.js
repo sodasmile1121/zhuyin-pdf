@@ -64,6 +64,7 @@ function setFile(f) {
       $("partial").checked = true;
     }
   }
+  pvReset();
   refresh();
 }
 
@@ -137,7 +138,6 @@ function showResult(body) {
   $("download").href = body.download_url;
   track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
   show("result", true);
-  pvReset();
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
