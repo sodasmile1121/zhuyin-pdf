@@ -33,6 +33,7 @@ class TextBlock:
     bbox: tuple = (0, 0, 0, 0)
     vertical: bool = False  # every line in the block has a single character (vertical text)
     rotated: bool = False   # text direction is not horizontal (rotated text)
+    column: tuple = None    # (x0, x1) limits of its text column when the page has two columns; None: no columns (x0 / x1 may be None)
 
 
 @dataclass
@@ -100,16 +101,41 @@ def _text_blocks(page) -> List[TextBlock]:
             chars = "".join(_core(line_text(l)) for l in singles)
             if chars and chars in "".join(_core(line_text(l)) for l in fulls):
                 lines = fulls
-        spans = [s for l in lines for s in l["spans"]]
-        text = clean_text("".join(s["text"] for s in spans))
-        if not text:
-            continue
-        size = max(spans, key=lambda s: len(s["text"].strip()))["size"]
-        per_line = [len(clean_text("".join(s["text"] for s in l["spans"]))) for l in lines]
-        vertical = len(lines) >= 2 and max(per_line) <= 1
-        rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in lines)
-        blocks.append(TextBlock(text=text, size=size, bbox=tuple(b["bbox"]), vertical=vertical, rotated=rotated))
+        # Some PDFs keep two text columns in one block with their lines interleaved: split such a block into its columns
+        for group in _split_line_columns(lines, page.rect.width):
+            spans = [s for l in group for s in l["spans"]]
+            text = clean_text("".join(s["text"] for s in spans))
+            if not text:
+                continue
+            size = max(spans, key=lambda s: len(s["text"].strip()))["size"]
+            per_line = [len(clean_text("".join(s["text"] for s in l["spans"]))) for l in group]
+            vertical = len(group) >= 2 and max(per_line) <= 1
+            rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
+            bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
+                                                     max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group))
+            blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated))
     return _drop_duplicate_blocks(blocks)
+
+
+def _split_line_columns(lines: list, page_w: float) -> list:
+    """The lines of one block, split into a left and a right column when they sit side by side as two columns
+    (at least COLUMN_MIN_LINES lines on each side of a gutter, each side at least COLUMN_MIN_WIDTH of the page wide). Otherwise [lines]."""
+    if len(lines) < 2 * COLUMN_MIN_LINES:
+        return [lines]
+    best = None
+    for c in lines:
+        g = c["bbox"][2] + 0.5
+        left = [l for l in lines if l["bbox"][2] <= g]
+        right = [l for l in lines if l["bbox"][0] >= g]
+        if len(left) < COLUMN_MIN_LINES or len(right) < COLUMN_MIN_LINES or len(left) + len(right) < len(lines):
+            continue
+        if max(l["bbox"][2] - l["bbox"][0] for l in left) < COLUMN_MIN_WIDTH * page_w or \
+                max(l["bbox"][2] - l["bbox"][0] for l in right) < COLUMN_MIN_WIDTH * page_w:
+            continue
+        gap = min(l["bbox"][0] for l in right) - max(l["bbox"][2] for l in left)
+        if best is None or gap > best[0]:
+            best = (gap, left, right)
+    return [lines] if best is None else [best[1], best[2]]
 
 
 def _core(text: str) -> str:
@@ -248,6 +274,51 @@ def _merge_wrapped_lines(blocks: List[TextBlock]) -> List[TextBlock]:
         else:
             merged.append(b)
     return merged
+
+
+COLUMN_MIN_LINES = 3          # a column needs at least this many blocks on each side of the gutter
+COLUMN_MIN_WIDTH = 0.3        # ... and lines at least this wide (fraction of the region), so label / blank rows are not taken for columns
+
+
+def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock]:
+    """Reading order plus wrapped-line merging. Two text columns side by side are read one after the other (the left column
+    first), with anything spanning both (a title) before or after them; otherwise top to bottom, left to right.
+    Without this, lines at the same height in two columns were interleaved and joined into one paragraph."""
+    by_pos = lambda bs: sorted(bs, key=lambda b: (round(b.bbox[1]), b.bbox[0]))
+    best = None
+    for c in blocks:                                    # candidate gutters: just right of each block
+        g = c.bbox[2] + 0.5
+        left = [b for b in blocks if b.bbox[2] <= g]
+        right = [b for b in blocks if b.bbox[0] >= g]
+        if len(left) < COLUMN_MIN_LINES or len(right) < COLUMN_MIN_LINES:
+            continue
+        med = lambda bs: sorted(b.bbox[2] - b.bbox[0] for b in bs)[len(bs) // 2]
+        if med(left) < COLUMN_MIN_WIDTH * width or med(right) < COLUMN_MIN_WIDTH * width:
+            continue
+        top = max(min(b.bbox[1] for b in left), min(b.bbox[1] for b in right))
+        bottom = min(max(b.bbox[3] for b in left), max(b.bbox[3] for b in right))
+        if bottom <= top:                               # the two sides must sit next to each other
+            continue
+        gap = min(b.bbox[0] for b in right) - max(b.bbox[2] for b in left)
+        if best is None or gap > best[0]:
+            best = (gap, left, right)
+    if best is None:
+        return _merge_wrapped_lines(by_pos(blocks))
+    _, left, right = best
+    gutter_l, gutter_r = max(b.bbox[2] for b in left), min(b.bbox[0] for b in right)
+    for b in left:
+        b.column = (None, (gutter_l + gutter_r) / 2)            # the keep-page layout grows text only inside its own column
+    for b in right:
+        b.column = ((gutter_l + gutter_r) / 2, None)
+    cols = set(map(id, left)) | set(map(id, right))
+    spanning = [b for b in blocks if id(b) not in cols]
+    body_top = min(b.bbox[1] for b in left + right)
+    above = [b for b in spanning if b.bbox[3] <= body_top + 1]
+    below = [b for b in spanning if b not in above]
+    out = []
+    for group in (above, left, right, below):
+        out += _merge_wrapped_lines(by_pos(group))
+    return out
 
 
 def _align(b: TextBlock, x0: float, x1: float) -> str:
@@ -402,13 +473,13 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             for pi, (x0, x1) in enumerate(sides):
                 if mode == "unsplit":
                     groups = [[t for t in texts if tcx(t) < mid], [t for t in texts if tcx(t) >= mid]]   # left half first, then right half
-                    groups = [_merge_wrapped_lines(sorted(h, key=lambda b: (round(b.bbox[1]), b.bbox[0]))) for h in groups]
+                    groups = [_ordered_paragraphs(h, mid) for h in groups]
                     for h, (hx0, hx1) in zip(groups, [(0.0, mid), (mid, W)]):
                         for t in h:
                             t.align = _align(t, hx0, hx1)
                 else:
                     ts = [t for t in texts if mode != "split" or (tcx(t) < mid) == (pi == 0)]
-                    ts = _merge_wrapped_lines(sorted(ts, key=lambda b: (round(b.bbox[1]), b.bbox[0])))
+                    ts = _ordered_paragraphs(ts, x1 - x0)
                     for t in ts:
                         t.align = _align(t, x0, x1)
                     groups = [ts]

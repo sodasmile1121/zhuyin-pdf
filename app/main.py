@@ -266,8 +266,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.post("/api/preview")
     async def preview(request: Request, pages: Optional[str] = "1", font_pt: Optional[str] = None,
                       line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None,
-                      backing: Optional[str] = None):
-        """Render the first output page of the (already sliced, usually one-page) PDF as a JPEG so the user can see the layout numbers at work.
+                      backing: Optional[str] = None, out: Optional[str] = "1"):
+        """Render output page `out` (1-based, clamped to the last) of the (already sliced, usually one-page) PDF as a JPEG so the user can see
+        the layout numbers at work; a source page that needs several output pages can be looked at page by page.
         Nothing is stored and the daily conversion quota is not used."""
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
             return _error("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
@@ -328,8 +329,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 slots.release()
             with fitz.open(out_path) as out_doc:
                 n = len(out_doc)
-                jpg = out_doc[0].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
-            return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Output-Pages": str(n)})
+                k = min(n, max(1, int(out))) if (out or "").isdigit() else 1
+                jpg = out_doc[k - 1].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
+            return Response(jpg, media_type="image/jpeg",
+                            headers={"Cache-Control": "no-store", "X-Output-Pages": str(n), "X-Output-Page": str(k)})
         except Exception:
             return _error("server_error", "預覽時發生了預期之外的錯誤，請稍後再試", 500)
         finally:

@@ -77,6 +77,12 @@ function setFile(f) {
     setText($("file-hint"), `檔案大小上限 ${MAX_MB} MB`);
   } else {
     $("file-label").textContent = f.name;
+  }
+  // A new file starts afresh: the page selection belonged to the previous one (it may have been ticked for a long or big file)
+  $("partial").checked = false;
+  $("pages").value = "";
+  $("chips").textContent = "";
+  if (f) {
     setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`);
     if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
       setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB，請在下面選要轉換的頁碼`);
@@ -112,21 +118,25 @@ function showError(err) {
   show("error", true);
   track("convert_fail", { reason: err.code || "client" });
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
-    $("partial").checked = true;                          // over the limit: tick "convert only some pages" automatically and offer options
-    const total = err.details.total_pages, max = err.details.max_pages || MAX_PAGES;
-    const chips = $("chips");
-    chips.textContent = "";
-    for (let a = 1; a <= total; a += max) {
-      const b = Math.min(a + max - 1, total);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = `第 ${a}–${b} 頁`;
-      btn.addEventListener("click", () => { $("pages").value = `${a}-${b}`; refresh(); });
-      chips.appendChild(btn);
-    }
+    offerRanges(err.details.total_pages, err.details.max_pages || MAX_PAGES);
     $("pages").focus();
   }
   refresh();
+}
+
+/* Over the page limit: tick "convert only some pages" automatically and offer ranges such as 第 1–30 頁 */
+function offerRanges(total, max) {
+  $("partial").checked = true;
+  const chips = $("chips");
+  chips.textContent = "";
+  for (let a = 1; a <= total; a += max) {
+    const b = Math.min(a + max - 1, total);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `第 ${a}–${b} 頁`;
+    btn.addEventListener("click", () => { $("pages").value = `${a}-${b}`; refresh(); });
+    chips.appendChild(btn);
+  }
 }
 
 /* [2, 3, 4, 7] -> "2–4、7" */
@@ -143,16 +153,16 @@ function pageRanges(list) {
 
 function showResult(body) {
   show("status", false);
-  const thumb = $("thumb");
-  if (body.thumbnail_url) { thumb.src = body.thumbnail_url; thumb.hidden = false; } else { thumb.hidden = true; }
   const n = body.source_pages.length;
-  $("result-text").textContent = `轉換了原檔的 ${n} 頁，輸出共 ${body.output_pages} 頁`;
+  $("result-text").textContent = `轉換完成，共 ${body.output_pages} 頁`;      // no thumbnail: the preview beside it already shows the result
   const notes = [];
   if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
   if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
   if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音\n其餘頁面已加好`);
-  $("result-note").textContent = notes.join("；");
+  const box = $("result-note");                           // one note per line, each broken only between clauses
+  box.textContent = "";
+  notes.flatMap((t) => t.split("\n")).forEach((t) => { const line = document.createElement("span"); line.className = "note-line"; setText(line, t); box.appendChild(line); });
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
   track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
@@ -218,7 +228,8 @@ function readOptions() {
 }
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
-const pv = { doc: null, file: null, total: 0, page: 1, timer: null, ctl: null, url: null, seq: 0 };
+// sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
+const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, url: null, seq: 0 };
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
@@ -231,8 +242,8 @@ function pvSelected() {
 function pvCurrent() { return Math.floor(Number($("pv-page").value)) || pv.page; }
 function pvNav() {
   const sel = pvSelected(), cur = pvCurrent();
-  $("pv-prev").disabled = sel ? !sel.some((p) => p < cur) : cur <= 1;
-  $("pv-next").disabled = sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total);
+  $("pv-prev").disabled = pv.sub <= 1 && (sel ? !sel.some((p) => p < cur) : cur <= 1);
+  $("pv-next").disabled = pv.sub >= pv.subTotal && (sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total));
   setText($("pv-total"), !pv.total ? "" : sel ? `選了 ${sel.length} 頁` : `共 ${pv.total} 頁`);
   $("pv-page").max = pv.total || "";
 }
@@ -242,18 +253,24 @@ function pvOnSelection() {
   const sel = pvSelected();
   if (sel && !sel.includes(pvCurrent())) {
     $("pv-page").value = sel[0];
+    pv.sub = 1;
     pvSchedule(300);
   }
   pvNav();
 }
 function pvReset() {           // a new file was chosen
-  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1;
+  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.sub = 1; pv.subTotal = 1; pv.shown = false;
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
-  pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
+  pvNote(chosen ? "" : "選好 PDF 後，這裡會顯示轉換後的樣子");
+  $("pv-pane").classList.toggle("idle", !chosen);       // no file yet: no page arrows, backing switch or layout settings to play with
+  $("set-pane").classList.toggle("idle", !chosen);
   pvNav();
-  if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
-  if (chosen && $("opts").open) pvSchedule(0);
+  if (chosen) pvLoad().then(() => {             // read the page count right away: page numbers past the end are caught before converting,
+    if (pv.total > MAX_PAGES) offerRanges(pv.total, MAX_PAGES);   // and a long file gets its ranges at once (a big one too)
+    refresh();
+  }, () => {});
+  if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
 }
 function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
 
@@ -282,7 +299,7 @@ async function pvLoad() {      // load the chosen PDF once in the browser (pdf-l
 }
 
 async function pvRender() {
-  if (!chosen || !$("opts").open) return;
+  if (!chosen) return;
   const o = readOptions();
   showOptMsg(o.ok ? "" : o.msg);
   if (!o.ok) return;
@@ -301,47 +318,56 @@ async function pvRender() {
     (await one.copyPages(doc, [want - 1])).forEach((p) => one.addPage(p));
     const body = new Blob([await one.save()], { type: "application/pdf" });
     if (my !== pv.seq) return;
-    const resp = await fetch("/api/preview?pages=1" + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
+    const resp = await fetch(`/api/preview?pages=1&out=${pv.sub}` + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
     if (my !== pv.seq) return;
     if (!resp.ok) {
       let msg = "預覽失敗了，請稍後再試";
       try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }
       $("pv-img").hidden = true;
+      pv.sub = 1; pv.subTotal = 1; pvNav();
       pvNote(msg, true);
       return;
     }
     const n = Number(resp.headers.get("X-Output-Pages")) || 1;
+    pv.subTotal = n;
+    pv.sub = Number(resp.headers.get("X-Output-Page")) || 1;          // the server clamps a request past the last page
+    pvNav();
     const url = URL.createObjectURL(await resp.blob());
     if (my !== pv.seq) { URL.revokeObjectURL(url); return; }
     if (pv.url) URL.revokeObjectURL(pv.url);
     pv.url = url;
     $("pv-img").src = url; $("pv-img").hidden = false;
+    pv.shown = true;
     const sel = pvSelected();
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
-      : n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
+      : n > 1 ? `這一頁排成了 ${n} 頁，這是第 ${pv.sub} 頁` : "");
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
     pvNote((err && err.message) || "預覽失敗了，請稍後再試", true);
   }
 }
-$("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
 function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
 $("backing").addEventListener("change", () => pvSchedule(0));
 syncMode();
-$("pv-page").addEventListener("input", () => pvSchedule(450));
+$("pv-page").addEventListener("input", () => { pv.sub = 1; pvSchedule(450); });
 // The arrows step through the chosen pages only (all pages when the whole file is converted)
+// The arrows first step through the output pages of the source page on show, then to the previous / next (chosen) source page
 $("pv-prev").addEventListener("click", () => {
+  if (pv.sub > 1) { pv.sub -= 1; pvNav(); pvSchedule(0); return; }
   const sel = pvSelected(), cur = pvCurrent();
   $("pv-page").value = sel ? (sel.filter((p) => p < cur).pop() || cur) : Math.max(1, cur - 1);
+  pv.sub = 9999; pv.subTotal = 9999;                       // the last output page of that source page (the server clamps)
   pvNav(); pvSchedule(0);
 });
 $("pv-next").addEventListener("click", () => {
+  if (pv.sub < pv.subTotal) { pv.sub += 1; pvNav(); pvSchedule(0); return; }
   const sel = pvSelected(), cur = pvCurrent();
   $("pv-page").value = sel ? (sel.find((p) => p > cur) || cur) : Math.min(pv.total || 9999, cur + 1);
+  pv.sub = 1; pv.subTotal = 1;
   pvNav(); pvSchedule(0);
 });
 $("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); $("backing").checked = true; showOptMsg(""); pvSchedule(0); });
@@ -350,11 +376,11 @@ async function convert() {
   if (!chosen) return;
   resetMessages();
   const lay = readOptions();
-  if (!lay.ok) { $("opts").open = true; showOptMsg(lay.msg); return; }
+  if (!lay.ok) { showOptMsg(lay.msg); return; }
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
-  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode });
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode, previewed: !!pv.shown });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `檔案超過 ${MAX_MB} MB，請勾選「只轉換部分頁面」或先壓縮 PDF` });

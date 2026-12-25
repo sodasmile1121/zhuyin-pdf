@@ -28,7 +28,93 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 @media (max-width: 520px) { .lead { font-size: clamp(12px, calc((100vw - 36px) / 26.5), 16px); } }
 
 /* Card */
-.card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px; }
+.card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px; position: relative;
+        grid-template-areas: "upload" "pages" "side" "go" "out"; }
+.card > .drop { grid-area: upload; } .a-pages { grid-area: pages; display: grid; gap: 10px; } .a-right { grid-area: side; display: grid; gap: 18px; }
+.card > .go-wrap { grid-area: go; } .a-out { grid-area: out; display: grid; gap: 18px; }
+.a-out:not(:has(> :not([hidden]))) { display: none; }       /* nothing to say yet: take no room */
+.a-preview { display: grid; gap: 8px; } .a-settings { display: grid; gap: 10px; }
+.pv-title { margin-bottom: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* What a user who keeps the defaults needs stands out (a big upload box, a big convert button). The preview and the optional
+   settings (layout, numbers, reset) only appear once a file is chosen, and the settings are small and quiet */
+.a-pages .check { font-size: .9rem; gap: 10px; }
+.a-pages .check .check-box { width: 18px; height: 18px; margin-top: 2px; }
+.a-pages .check input:checked + .check-box::after { width: 9px; height: 5px; }
+.a-pages .check small { font-size: .78rem; }
+.card > .go-wrap .btn { padding: 18px 24px; font-size: 1.15rem; }
+.card > .drop { min-height: 220px; }
+.card > .drop .drop-main { font-size: 1.1rem; }
+.card > .drop svg { flex: none; }                    /* the icon keeps its size when the box gets short */
+/* preview: the page arrows and the backing switch sit inside the preview box, at its foot */
+.a-preview .pv-frame { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; min-height: 0; }
+.pv-stage { flex: 1; display: grid; place-items: center; min-height: 200px; position: relative; }
+.pv-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 2px 4px 0; }
+.pv-bar .pv-nav { margin: 0; gap: 6px; }
+.pv-bar .pv-btn { width: 34px; height: 34px; font-size: 1.2rem; }
+.pv-bar .pv-page input { width: 3.2em; padding: 4px; }
+.pv-bar .pv-total { font-size: .82rem; }
+/* settings: the layout buttons, then the numbers (name above each box) and the reset button */
+.a-settings .modes { gap: 8px; }
+.a-settings .modes .mode > span { padding: 6px; font-size: .88rem; border-radius: 8px; }
+.a-nums { display: grid; gap: 6px; }
+.a-nums .opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.a-nums .opt { display: grid; gap: 4px; min-width: 0; }
+.a-nums .opt-name { font-size: .82rem; color: var(--muted); line-height: 1.3; }
+.a-nums .opt-in { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px; border: 1px solid #aebdb3; border-radius: 8px; background: #fff; cursor: text; }
+.a-nums .opt-in:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
+.a-nums .opt-in:has(input.bad) { border-color: var(--red); }
+.a-nums .opt-in input[type=number] { flex: 1; width: 100%; min-width: 2em; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; font-size: .95rem; }
+.a-nums .opt-in i { flex: none; font-size: .8rem; color: var(--muted); }
+.a-nums .opt-grid #opt-reset { grid-column: 1 / -1; }
+.btn.btn-soft { padding: 8px 16px; font-size: .92rem; background: var(--green-soft); color: var(--green-dark); border: 1px solid var(--green); }
+.btn.btn-soft:hover:not(:disabled) { background: #dce9e1; }
+.a-preview.idle, .a-settings.idle, .a-right:has(> .a-preview.idle) { display: none; }   /* phones: nothing of this until a file is chosen */
+/* Desktop: an open book of two equal pages. Left page: the upload box, page selection, convert button, then the result. Right page:
+   the preview and the layout settings, a fixed size: the result only shortens the upload box. Before a conversion the rows match:
+   the preview is as tall as the upload box, the layout buttons sit level with the page selection, the numbers with the convert button */
+@media (min-width: 900px) {
+  main { max-width: 1140px; }
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; row-gap: 0; padding: 28px 32px;
+          grid-template-areas: "upload side" "pages side" "go side" "out side";
+          grid-template-rows: minmax(320px, 1fr) auto auto auto; }
+  .card::before { content: ""; position: absolute; top: 28px; bottom: 28px; left: 50%; border-left: 1px dashed var(--line); }   /* the spine */
+  .card > .drop { margin-bottom: 16px; }
+  .a-pages { min-height: 46px; margin-bottom: 16px; align-content: center; }   /* grows when the page box opens (the upload box gives way) */
+  .card > .go-wrap .btn { display: flex; align-items: center; justify-content: center; height: 68px; padding: 0 24px; }
+  .a-out { margin-top: 16px; }
+  .a-right { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .a-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .a-preview .pv-title { display: none; }                       /* the right page is obviously the preview */
+  .a-preview .pv-frame { flex: 1; }
+  .a-preview .pv-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: none; box-shadow: none; }
+  .a-settings { flex: none; gap: 16px; }
+  .a-settings .modes { height: 46px; }
+  .a-nums { height: 68px; align-content: end; }
+  .a-nums .opt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  .a-nums .opt-in { height: 46px; }                                  /* name 18 + gap 4 + box 46 = the 68 px of the convert button */
+  .a-nums .opt-grid #opt-reset { grid-column: auto; height: 46px; padding: 0 16px; white-space: nowrap; }
+  /* before a file is chosen the right page is empty but keeps its size, so nothing jumps when the settings appear */
+  .a-right:has(> .a-preview.idle) { display: flex; }
+  .a-preview.idle { display: flex; }
+  .a-preview.idle .pv-bar { visibility: hidden; }
+  .a-settings.idle { display: grid; visibility: hidden; }
+}
+/* Desktop tall enough: the whole page fits the window without scrolling (author's choice 2026-12-25). The card takes the height
+   left under the logo; the upload box and the preview take the spare room (a result later shortens only the upload box) */
+@media (min-width: 900px) and (min-height: 600px) {
+  main { min-height: 100vh; display: flex; flex-direction: column; padding: 30px 18px 10px; max-width: 1080px; }   /* min: a page that can't fit (rare) scrolls instead of overlapping */
+  .head { flex: none; margin-bottom: 26px; }                  /* room around the logo, so the card doesn't crowd it */
+  .logo-in { font-size: 2.2rem; padding: 8px 22px 10px; }
+  .card { flex: 1 0 0; min-height: min-content; padding: 20px 32px; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
+  .card::before { top: 20px; bottom: 20px; }
+  .card > .drop { min-height: 0; padding: 8px 16px; gap: 2px; }   /* can shrink to its text when a result or the page box needs the room */
+  .pv-stage { min-height: 0; }
+  .foot { flex: none; margin-top: 6px; line-height: 1.5; }
+  .foot-links { margin-top: 0; }
+  .foot-links .foot-br { display: inline; }
+  .foot-links .foot-br::before { content: "　・　"; }
+}
 
 /* Upload area */
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; min-height: 168px; padding: 24px 16px; border: 1px dashed var(--green); border-radius: 12px; background: rgba(255, 255, 255, .55); color: var(--green-dark); cursor: pointer; transition: .15s; }
@@ -48,7 +134,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .check input:focus-visible + .check-box { outline: 3px solid rgba(62, 107, 85, .35); outline-offset: 2px; }
 .check small { display: block; color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .pages-box { padding: 14px 16px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--amber-line); }
-.pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #thumb[hidden], #result-note[hidden] { display: none; }
+.pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #result-note[hidden] { display: none; }
 .modes { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .modes legend { padding: 0; margin-bottom: 8px; }
 .mode { position: relative; cursor: pointer; }
@@ -64,6 +150,8 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-img { border-radius: 4px; display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
 .pv-img[hidden] { display: none; }
 .pv-note { color: var(--muted); font-size: .88rem; text-align: center; }
+.pv-frame:has(.pv-img[hidden]) { background: none; border-color: transparent; }      /* nothing to show yet: no empty box */
+.pv-frame:has(.pv-img[hidden]) .pv-note:not(.bad) { color: #a3b0a7; }
 .pv-note.bad { color: var(--red); }
 .pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
 .pv-btn { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; border: 1px solid var(--green); border-radius: 10px; background: #fff; color: var(--green-dark); cursor: pointer; }
@@ -125,22 +213,22 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .error-body { min-width: 0; }
 .link-btn { margin-top: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid currentColor; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .link-btn:disabled { opacity: .7; cursor: default; }
-.result { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 18px; border-radius: 12px; background: var(--green-soft); border: 1px solid var(--line); }
-.thumb { border-radius: 6px; flex: none; width: 150px; max-width: 38%; height: auto; border: 1px solid var(--line); background: #fff; }
-.result-body { flex: 1; }
-.result-title { font-family: var(--serif); font-size: 1.3rem; font-weight: 700; color: var(--green-dark); }
-.result-text { color: var(--muted); font-size: .92rem; margin: 2px 0 6px; }
-.result-note { white-space: pre-line; display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 8px; }
-.result .btn { margin-top: 8px; }
-.result-foot { flex: 0 0 100%; text-align: center; padding-top: 12px; border-top: 1px solid var(--line); }
+/* Result: one line, the download button, the polyphone reminder right under it (no box, no thumbnail: the preview shows the result) */
+.result { display: grid; gap: 8px; text-align: center; }
+.result-text { font-weight: 700; color: var(--green-dark); font-size: 1.05rem; }
+.result-note { font-size: .85rem; color: #6d530c; }       /* notes are plain text, like the reminder (no box) */
+.note-line { display: block; }
 .result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
-.result-small { margin-top: 2px; font-size: .82rem; color: var(--muted); }
-@media (min-width: 561px) { .result-warn, .result-small { white-space: nowrap; } }
+.btn.btn-download { background: #4f6d86; }                     /* slate blue: clearly not the green convert button, but calm */
+.btn.btn-download:hover { background: #3f5a70; }
+.btn.btn-download:focus-visible { outline-color: rgba(79, 109, 134, .4); }
+@media (min-width: 561px) { .result-warn { white-space: nowrap; } }
 
 /* Footer */
 .foot { text-align: center; margin-top: 20px; color: var(--muted); font-size: .82rem; line-height: 1.7; }
 .foot-links { margin-top: 6px; }
 .foot-links a { text-underline-offset: 2px; }
+.foot-br { display: block; }
 
 /* Feedback: a small panel that opens directly from the bottom-right corner (it covers the button while open; press × to see the button again) */
 .fb-fab { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: .92rem; font-weight: 600; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--green); background: #fff; color: var(--green-dark); cursor: pointer; transition: .15s; }
@@ -221,10 +309,6 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   main { padding-top: 28px; padding-bottom: 88px; }      /* room so the floating feedback button doesn't cover the footer text */
   .logo-in { font-size: 1.9rem; padding: 8px 14px 10px; }
   .card { padding: 16px; }
-  .result { flex-direction: column; flex-wrap: nowrap; text-align: center; }      /* a wrapping column would push the notes into a second column on the right */
-  .result-foot { flex: none; width: 100%; }
-  .thumb { width: 180px; max-width: 70%; }
-  .result-note { margin-left: auto; margin-right: auto; }
   /* error and status messages: scaled so the longest clause (about 16 characters) fits one line; messages break only between clauses */
   .error p { font-size: clamp(11.5px, calc((100vw - 138px) / 16), 15px); }
   .status-line { font-size: clamp(11.5px, calc((100vw - 134px) / 16), 15px); }
@@ -236,7 +320,6 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   .drop-main { font-size: clamp(13px, calc((100vw - 90px) / 17), 15px); }
   .result-text { font-size: clamp(12px, calc((100vw - 110px) / 18), 14.7px); }
   .result-warn { font-size: clamp(11.5px, calc((100vw - 110px) / 19.5), 14.7px); }
-  .result-small { font-size: clamp(11px, calc((100vw - 110px) / 21.5), 13.1px); }
 
 }
 @media (max-width: 340px) { .field-label, .field-msg { font-size: 12px; } }

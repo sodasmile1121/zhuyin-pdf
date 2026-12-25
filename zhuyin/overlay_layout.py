@@ -14,7 +14,7 @@ import fitz
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 
-from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _bordered_tables, _merge_char_blocks, _merge_wrapped_lines, _text_blocks)
+from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_tables, _merge_char_blocks, _ordered_paragraphs, _text_blocks)
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -26,6 +26,7 @@ BACKING_ALPHA = 0.82  # white backing, only where the text lands on a dark or bu
 BUSY_DPI = 30         # resolution of the background sample used to decide that
 LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which the background counts as light
 CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
+INK_HEIGHT = 1.3          # height of a written line (character and zhuyin with its tone marks), in font sizes
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -56,17 +57,27 @@ def _page_blocks(page) -> list:
     out = []
     for x0, x1 in halves:
         mine = [t for t in texts if x0 <= cx(t) < x1 or (x1 == W and cx(t) >= x0)]
-        out += [(t, (x0, x1)) for t in _merge_wrapped_lines(sorted(mine, key=lambda b: (round(b.bbox[1]), b.bbox[0])))]
+        for t in _ordered_paragraphs(mine, x1 - x0):
+            t.align = _align(t, x0, x1)                  # a centred title grows on both sides (it was taken as left-aligned before)
+            out.append((t, (x0, x1)))
     return out, len(tables), kept
 
 
-def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float) -> fitz.Rect:
-    """Grow the block's box to the right (to the edge of its half of the page or the next block beside it) and down (to the next block below)."""
+def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures: list = ()) -> fitz.Rect:
+    """Grow the block's box to the right (to the edge of its half of the page, the next block or a picture beside it) and down
+    (to the next block or picture below). A picture the text already sits on (a full-page illustration) is no obstacle."""
     x0, y0, x1, y1 = b.bbox
     hx0, hx1 = half
     beside = lambda o: o.bbox[1] < y1 and o.bbox[3] > y0
-    right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] + [hx1 - EDGE])
+    pic_beside = [p for p in pictures if p.y0 < y1 and p.y1 > y0 and p.x0 >= x1 - 1]
+    right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] +
+                [p.x0 - GAP for p in pic_beside] + [hx1 - EDGE])
     left = max([o.bbox[2] + GAP for o in others if o is not b and beside(o) and o.bbox[2] <= x0 + 1] + [hx0 + EDGE])
+    if b.column:                                  # a page with two text columns: stay inside this block's column
+        if b.column[1] is not None:
+            right = min(right, b.column[1] - GAP / 2)
+        if b.column[0] is not None:
+            left = max(left, b.column[0] + GAP / 2)
     if b.align == "center":                       # centred text grows on both sides
         cx = (x0 + x1) / 2
         half = min(cx - left, right - cx)
@@ -75,20 +86,23 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float) -> fitz.
         x0, x1 = max(hx0 + EDGE, x0 - 2), right
     # grow down until the next text below the *grown* width (so the region never runs into a block beside it lower down)
     below = lambda o: o.bbox[1] >= y1 - 1 and o.bbox[0] < x1 and o.bbox[2] > x0
-    bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] + [H - EDGE])
+    bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] +
+                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0] + [H - EDGE])
     return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
 
 
-def _chunks(ts, opts, text: str, size: float, region: fitz.Rect) -> list:
+def _chunks(ts, opts, text: str, size: float, region: fitz.Rect, text_below: bool = False) -> list:
     """Break the text into lines that fit the region's width, then into chunks that fit its height: [[(line, height), ...], ...]."""
     lines = ts._break_lines(ts._tokens(text, size), region.width - 2 * PAD, size)
     lh_ann = size * opts.line_height
     lh_plain = lh_ann * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED
-    cap = max(region.height - 2 * PAD, lh_ann)
+    cap = region.height - 2 * PAD
     chunks, used = [[]], 0.0
+    if lines and text_below and size * INK_HEIGHT > cap + GAP:
+        chunks.append([])            # not even one line fits above the text below it (it would be written over it): all of it moves on
     for ln in lines:
         h = lh_ann if any(t.kind == "han" for t in ln) else lh_plain
-        if used + h > cap and chunks[-1]:
+        if used + h > max(cap, lh_ann) and chunks[-1]:
             chunks.append([])
             used = 0.0
         chunks[-1].append((ln, h))
@@ -96,10 +110,12 @@ def _chunks(ts, opts, text: str, size: float, region: fitz.Rect) -> list:
     return chunks
 
 
-def _free_bands(page, W: float, H: float) -> list:
-    """Vertical bands (y0, y1) of the page that no sizeable picture covers (pictures narrower than a quarter of the page don't count)."""
+def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None) -> list:
+    """Vertical bands (y0, y1) of the column x0..x1 (default: the whole width) that no sizeable picture covers
+    (pictures narrower than a quarter of the column, or outside it, don't count)."""
+    x1 = W if x1 is None else x1
     taken = sorted((max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in page.get_image_info())
-                   if r[2] - r[0] >= W * 0.25 and r[3] > r[1])
+                   if min(r[2], x1) - max(r[0], x0) >= (x1 - x0) * 0.25 and r[3] > r[1])
     free, y = [], EDGE
     for a, b in taken:
         if a > y:
@@ -189,6 +205,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     info["blank"].append(no)
                     counts.append(0)
                 continue
+            pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
+                        if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
             # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
             blocks = []
             for t, half in placed:
@@ -196,17 +214,17 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 size = opts.body_pt * ratio
                 if ratio > 1:
                     size = min(size, max(opts.body_pt, HEADING_MAX_PT))
-                blocks.append(_Block(t, _grow(t, texts, half, H), size))
+                blocks.append(_Block(t, _grow(t, texts, half, H, pictures), size))
 
             # 1. In place: blocks keep their spot until the first one that doesn't fit its region (after shrinking a little)
             per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
             rest = []                                        # text that continues in the flow, in reading order: (text, size, align)
             flow_top = None
             for i, b in enumerate(blocks):
-                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region)
+                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
                 if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
                     for f in (0.95, 0.9, 0.85, 0.8, 0.75):
-                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region)
+                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region, b.region.y1 < H - EDGE - 0.5)
                         if len(smaller) == 1:
                             b.size, chunks = b.size * f, smaller
                             break
@@ -223,21 +241,33 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             #    tall enough) gets the text on top of the picture.
             if rest:
                 # columns: the two halves of a spread, otherwise the whole width
+                # columns: the two halves of a spread, the two text columns of the page, otherwise the whole width
                 spread = len({half for _, half in placed}) > 1
-                cols = [(EDGE, W / 2 - EDGE), (W / 2 + EDGE, W - EDGE)] if spread else [(EDGE, W - EDGE)]
-                bands_free = _free_bands(page, W, H)
+                gutter = next((c for t in texts if t.column for c in t.column if c is not None), None)
+                if spread:
+                    cols, split = [(EDGE, W / 2 - EDGE), (W / 2 + EDGE, W - EDGE)], W / 2
+                elif gutter:
+                    cols, split = [(EDGE, gutter - GAP / 2), (gutter + GAP / 2, W - EDGE)], gutter
+                else:
+                    cols, split = [(EDGE, W - EDGE)], None
+                col_top = min((t.bbox[1] for t in texts if t.column), default=EDGE)     # below a title that spans both columns
                 min_band = 2.5 * opts.body_pt * opts.line_height
-                all_picture = sum(b - a for a, b in bands_free) < 0.4 * (H - 2 * EDGE)   # a page that is (nearly) all picture
-                page_bands = [(EDGE, H - EDGE)] if all_picture else [(a, b) for a, b in bands_free if b - a >= min_band] or [(EDGE, H - EDGE)]
-                more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in page_bands]
-                # first page: only what lies below the last text in place (in the column where the flow starts and the ones after it)
-                start_col = 1 if spread and flow_x >= W / 2 else 0
+
+                def bands(x0, x1):
+                    free = _free_bands(page, W, H, x0, x1)
+                    if sum(b - a for a, b in free) < 0.4 * (H - 2 * EDGE):           # (nearly) all picture: write on top of it
+                        return [(EDGE, H - EDGE)]
+                    return [(a, b) for a, b in free if b - a >= min_band] or [(EDGE, H - EDGE)]
+
+                more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in bands(x0, x1)]
+                # first page: what lies below the last text in place (in the column where the flow starts), then the later columns
+                start_col = 1 if split is not None and flow_x >= split else 0
                 first_areas = []
                 for ci, (x0, x1) in enumerate(cols):
                     if ci < start_col:
                         continue
-                    for a, b in page_bands:
-                        top = max(a, flow_top) if ci == start_col else a
+                    for a, b in bands(x0, x1):
+                        top = max(a, flow_top) if ci == start_col else (max(a, col_top) if gutter else a)
                         if b - top >= min_band:
                             first_areas.append((x0, x1, top, b))
                 areas = first_areas

@@ -130,3 +130,66 @@ def test_worksheet_blanks_and_symbols_survive_cleaning():
     assert clean_text("藏在＿＿＿＿裡") == "藏在＿＿＿＿裡"
     assert clean_text("① 考了½") == "①考了½" and clean_text("25℃") == "25℃"
     assert clean_text("Hello   world  你好") == "Hello world你好"
+
+
+def test_two_columns_are_read_one_after_the_other():
+    """Lines at the same height in two columns used to be interleaved and joined into one paragraph."""
+    from zhuyin.document_extractor import extract_document
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((200, 60), "我們的小農場", fontname="china-t", fontsize=20)
+    left = ["左欄第一行的文字很長很長很長", "左欄第二行的文字很長很長很長", "左欄第三行的文字很長很長很長"]
+    right = ["右欄第一行的文字很長很長很長", "右欄第二行的文字很長很長很長", "右欄第三行的文字很長很長很長"]
+    for k, (a, b) in enumerate(zip(left, right)):
+        p.insert_text((50, 120 + 20 * k), a, fontname="china-t", fontsize=14)
+        p.insert_text((320, 120 + 20 * k), b, fontname="china-t", fontsize=14)
+    d = tempfile.mkdtemp()
+    src = os.path.join(d, "in.pdf")
+    doc.save(src)
+    text = "".join(t.text for pc in extract_document(src) for t in pc.texts)
+    assert text == "我們的小農場" + "".join(left) + "".join(right)
+    from zhuyin.overlay_layout import _page_blocks
+    with fitz.open(src) as d2:
+        assert "".join(t.text for t, _ in _page_blocks(d2[0])[0]) == text
+
+
+def test_keep_page_centred_title_stays_on_one_line_at_a_large_size():
+    from zhuyin.layout import LayoutOptions
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((200, 70), "我們的社區小農場", fontname="china-t", fontsize=26)       # centred on the page
+    p.insert_text((250, 100), "三年二班", fontname="china-t", fontsize=12)
+    p.insert_text((50, 160), SENT, fontname="china-t", fontsize=13)
+    _, out = _convert(doc, options=LayoutOptions(30))
+    title = [w for w in out[0].get_text("words") if any(c in w[4] for c in "我們的社區小農場") and w[1] < 140]
+    assert all(c in "".join(w[4] for w in title) for c in "我們的社區小農場")
+    assert len({round(w[1]) for w in title}) == 1                                       # all eight characters on one line
+
+
+class TestPreviewPages(t.ApiTest):
+    def test_preview_can_show_every_output_page(self):
+        doc = fitz.open()
+        p = doc.new_page()
+        p.insert_textbox(fitz.Rect(40, 40, 560, 800), SENT * 30, fontname="china-t", fontsize=12)
+        pdf = doc.tobytes()
+        first = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow", content=pdf, headers=t.PDF)
+        n = int(first.headers["x-output-pages"])
+        assert n >= 2 and first.headers["x-output-page"] == "1"
+        second = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow&out=2", content=pdf, headers=t.PDF)
+        assert second.headers["x-output-page"] == "2" and second.content != first.content
+        past = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow&out=999", content=pdf, headers=t.PDF)
+        assert past.headers["x-output-page"] == str(n)                                  # clamped to the last page
+
+
+def test_keep_page_lines_too_tall_for_their_place_never_overlap():
+    """A poem: one short line per block, close together. At a large size a line no longer fits above the next one;
+    it must move on instead of being written over it."""
+    from zhuyin.layout import LayoutOptions
+    doc = fitz.open()
+    p = doc.new_page()
+    for k, line in enumerate(["雨落在屋頂上，", "滴答，滴答；", "雨落在荷葉上，", "咚咚，咚咚；"]):
+        p.insert_text((220, 120 + 28 * k), line, fontname="china-t", fontsize=16)
+    _, out = _convert(doc, options=LayoutOptions(40, 4, 20))
+    for page in out:
+        rows = sorted({round(w[3]) for w in page.get_text("words") if any("一" <= ch <= "鿿" for ch in w[4])})
+        assert all(b - a >= 40 for a, b in zip(rows, rows[1:])), rows          # 40 pt characters: lines at least a character apart
