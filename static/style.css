@@ -59,6 +59,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .card > .go-wrap .btn { padding: 18px 24px; font-size: 1.15rem; }
 .card > .drop { min-height: 220px; }
 .card > .drop .drop-main { font-size: 1.1rem; }
+.card > .drop svg { flex: none; }                    /* the icon keeps its size when the box gets short */
 .a-side.idle .pv-nav, .a-side.idle #backing-row, .a-side.idle .modes, .a-side.idle .a-nums { display: none; }
 .a-side.idle { display: none; }                       /* phones: nothing of the preview until a file is chosen */
 /* Desktop: an open book of two equal pages. Left page: file, pages, convert, result; right page: the preview and the layout settings */
@@ -85,8 +86,9 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 /* Desktop tall enough: the whole page fits the window without scrolling (author's choice 2026-12-25). The card takes the height
    left under a compact header; the upload box and the preview give and take the spare room (the result shrinks the upload box) */
 @media (min-width: 900px) and (min-height: 600px) {
-  main { height: 100vh; display: flex; flex-direction: column; padding: 14px 18px 6px; }
-  .head { flex: none; margin-bottom: 10px; }
+  main { height: 100vh; display: flex; flex-direction: column; padding: 30px 18px 10px; max-width: 1080px; }
+  .head { flex: none; margin-bottom: 26px; }                  /* room around the logo, so the card doesn't crowd it */
+  .logo-in { font-size: 2.2rem; padding: 8px 22px 10px; }
   .card { flex: 1; min-height: 0; padding: 20px 0; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
   .a-side { min-height: 0; gap: 8px; }
   .a-side .pv { gap: 6px; }
