@@ -237,8 +237,9 @@ function readOptions() {
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
 // sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
-const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), ids: new Map(), prectl: null, preKey: "" };
+const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), ids: new Map(), prectl: null, preKey: "", net: null };
 const PV_CACHE_MAX = 60;
+const PV_PREFETCH_DELAY = 1200;      // ms the numbers must stay put before the next page is fetched ahead
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
@@ -352,6 +353,8 @@ function pvFetch(doc, page, sub, query, signal) {
   })();
   pr.catch(() => { if (pv.cache.get(key) === pr) pv.cache.delete(key); });   // a failed or cancelled fetch is not remembered
   pv.cache.set(key, pr);
+  pv.net = pr;                                     // the request now on its way: the server works on one at a time and can't be stopped
+  pr.then(() => {}, () => {}).then(() => { if (pv.net === pr) pv.net = null; });
   while (pv.cache.size > PV_CACHE_MAX) {                                     // the oldest pictures go first
     const [k, old] = pv.cache.entries().next().value;
     pv.cache.delete(k);
@@ -372,7 +375,6 @@ async function pvRender() {
   showOptMsg(o.ok ? "" : o.msg);
   if (!o.ok) return;
   const my = ++pv.seq;
-  if (pv.ctl) pv.ctl.abort();
   const ctl = (pv.ctl = new AbortController());
   pvNote("產生預覽中⋯");
   try {
@@ -385,7 +387,12 @@ async function pvRender() {
     const known = pv.nOf.get(`${want}|${o.query}`);                     // "previous" asks for the last output page: name it when known
     if (known && pv.sub > known) pv.sub = known;
     const key = pvKey(want, pv.sub, o.query);
-    if (pv.prectl && pv.preKey !== key && !pv.cache.has(key)) { pv.prectl.abort(); pv.prectl = null; }   // the user went elsewhere: stop the quiet fetch
+    // One request at a time: the server finishes whatever it was sent even when the page no longer wants it, so while one is on
+    // its way, wait for it, then send only the latest numbers (changing three numbers quickly costs two renders, not three)
+    while (pv.net && !pv.cache.has(key)) {
+      await pv.net.catch(() => {});
+      if (my !== pv.seq) return;
+    }
     const e = await pvFetch(doc, want, pv.sub, o.query, ctl.signal);
     if (my !== pv.seq) return;
     if (e.error) {
@@ -403,13 +410,15 @@ async function pvRender() {
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : e.imageOnly ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
       : e.n > 1 ? `這一頁排成了 ${e.n} 頁，這是第 ${pv.sub} 頁` : "");
-    const nx = pvNextKey(want, pv.sub, e.n);                    // fetch what "next" will show while the user looks at this page
-    if (nx && !pv.cache.has(pvKey(nx[0], nx[1], o.query))) {
-      if (pv.prectl) pv.prectl.abort();
+    // fetch what "next" will show while the user looks at this page, once the numbers have stayed put for a moment
+    // (a fetch started while the user is still changing them would only make the next picture wait)
+    const nx = pvNextKey(want, pv.sub, e.n);
+    if (nx) setTimeout(() => {
+      if (my !== pv.seq || pv.net || pv.cache.has(pvKey(nx[0], nx[1], o.query))) return;
       pv.prectl = new AbortController();
       pv.preKey = pvKey(nx[0], nx[1], o.query);
       pvFetch(doc, nx[0], nx[1], o.query, pv.prectl.signal).catch(() => {});
-    }
+    }, PV_PREFETCH_DELAY);
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
