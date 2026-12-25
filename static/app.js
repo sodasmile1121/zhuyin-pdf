@@ -37,17 +37,32 @@ function refresh() {
   const partial = $("partial").checked;
   show("pages-box", partial);
   const input = $("pages"), msg = $("pages-msg");
-  let pagesOk = true;
+  let pagesOk = true, pagesWhy = "";
   if (partial) {
     const r = checkPagesFormat(input.value);
     pagesOk = r.ok;
+    pagesWhy = r.ok ? "" : (r.empty ? "請輸入要轉換的頁碼" : r.msg);
     const showErr = !r.ok && !r.empty;
     input.classList.toggle("bad", showErr);
     msg.classList.toggle("bad", showErr);
     setText(msg, r.ok ? `會轉換 ${r.count} 頁` : (r.empty ? "可以用逗號分開多段，用連字號表示範圍" : r.msg));
   }
-  $("go").disabled = !(chosen && pagesOk) || $("go").dataset.busy === "1";
+  // why the button can't be pressed: shown on hover, and on a tap or click on the greyed-out button
+  const why = $("go").dataset.busy === "1" ? "正在轉換中，請稍候" : !chosen ? "請先選擇 PDF 檔案" : pagesWhy;
+  $("go").disabled = !!why;
+  setText($("go-why"), why);
+  if (!why) $("go-wrap").classList.remove("tell");
 }
+
+$("go-wrap").addEventListener("click", () => {      // the disabled button itself gets no clicks (pointer-events: none), its wrapper does
+  if (!$("go").disabled) return;
+  const wrap = $("go-wrap");
+  wrap.classList.add("tell");
+  clearTimeout(wrap._t);
+  wrap._t = setTimeout(() => wrap.classList.remove("tell"), 3000);
+  if (!chosen) $("drop").focus();
+  else if ($("partial").checked) $("pages").focus();
+});
 
 function setFile(f) {
   resetMessages();
@@ -298,7 +313,7 @@ async function convert() {
       return;
     }
     $("go").dataset.busy = "1";
-    $("go").disabled = true;
+    refresh();
     $("status-text").textContent = "正在你的電腦上切出選的頁面⋯";
     $("bar").classList.add("indeterminate");
     show("status", true);
@@ -321,7 +336,7 @@ async function convert() {
 
 function upload(file, pagesParam, pageMap, layoutQuery) {
   $("go").dataset.busy = "1";
-  $("go").disabled = true;
+  refresh();
   const bar = $("bar"), text = $("status-text");
   bar.classList.remove("indeterminate"); bar.value = 0;
   text.textContent = "上傳中⋯";

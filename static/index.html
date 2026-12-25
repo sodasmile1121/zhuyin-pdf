@@ -65,7 +65,10 @@ __UMAMI__
         </div>
       </details>
 
-      <button id="go" class="btn" disabled>轉換成注音版</button>
+      <div id="go-wrap" class="go-wrap">
+        <button id="go" class="btn" disabled aria-describedby="go-why">轉換成注音版</button>
+        <span id="go-why" class="go-why" role="status"></span>
+      </div>
 
       <div id="status" class="status" hidden aria-live="polite">
         <div class="status-line"><span class="spinner" aria-hidden="true"></span><span id="status-text"></span></div>

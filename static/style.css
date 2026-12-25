@@ -95,7 +95,14 @@ input[type=text].bad { border-color: var(--red); }
 .btn { font: inherit; font-weight: 600; display: block; width: 100%; text-align: center; border: 0; border-radius: 10px; padding: 14px 24px; background: var(--green); color: #fff; cursor: pointer; text-decoration: none; transition: .15s; }
 .btn:hover:not(:disabled) { background: var(--green-dark); }
 .btn:focus-visible { outline: 3px solid rgba(62, 107, 85, .35); outline-offset: 2px; }
-.btn:disabled { background: #b9c8bf; cursor: not-allowed; }
+.btn:disabled { background: #b9c8bf; cursor: not-allowed; pointer-events: none; }
+.go-wrap { position: relative; }
+.go-wrap:has(.btn:disabled) { cursor: not-allowed; }
+.go-why { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); max-width: 100%; width: max-content; padding: 7px 12px; border-radius: 8px;
+          background: var(--ink); color: #fff; font-size: .88rem; line-height: 1.4; text-align: center; opacity: 0; visibility: hidden; transition: opacity .15s; pointer-events: none; z-index: 5; }
+.go-why::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
+.go-why:empty { display: none; }
+.go-wrap:hover .go-why, .go-wrap.tell .go-why { opacity: 1; visibility: visible; }
 
 /* Status, errors, results */
 .status { padding: 14px 16px; border-radius: 12px; background: var(--green-soft); border: 1px solid var(--line); }
