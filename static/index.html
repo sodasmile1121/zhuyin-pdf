@@ -42,14 +42,9 @@ __UMAMI__
         <label class="mode"><input type="radio" name="mode" value="reflow"><span><b>圖上文下</b></span></label>
         <label class="mode"><input type="radio" name="mode" value="text"><span><b>純文字</b></span></label>
       </fieldset>
-      <label class="check check-sm" id="backing-row">
-        <input type="checkbox" id="backing" checked>
-        <span class="check-box" aria-hidden="true"></span>
-        <span>字看不清楚時加白底</span>
-      </label>
 
       <details id="opts" class="opts">
-        <summary>調整字體大小、行距、字間</summary>
+        <summary>預覽與調整字體、行距、字間</summary>
         <div class="opts-body">
           <div class="pv">
             <div class="pv-frame"><img id="pv-img" class="pv-img" alt="預覽" hidden><p id="pv-note" class="pv-note">先選好 PDF，這裡就會顯示預覽</p></div>
@@ -60,6 +55,11 @@ __UMAMI__
               <span id="pv-total" class="pv-total"></span>
             </div>
           </div>
+          <label class="check check-sm" id="backing-row">
+            <input type="checkbox" id="backing" checked>
+            <span class="check-box" aria-hidden="true"></span>
+            <span>字看不清楚時加白底</span>
+          </label>
           <div class="opt-grid">
             <label class="opt"><span class="opt-name">字體大小</span><span class="opt-in"><input type="number" id="o-font" min="10" max="40" step="1" value="18" inputmode="decimal"><i>pt</i></span><small>10 到 40，預設 18</small></label>
             <label class="opt"><span class="opt-name">行距</span><span class="opt-in"><input type="number" id="o-line" min="1.3" max="4" step="0.05" value="1.95" inputmode="decimal"><i>倍</i></span><small>1.3 到 4，預設 1.95</small></label>
