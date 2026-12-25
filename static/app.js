@@ -247,13 +247,14 @@ function pvOnSelection() {
   pvNav();
 }
 function pvReset() {           // a new file was chosen
-  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1;
+  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.shown = false;
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
   pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
   pvNav();
   if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
-  if (chosen && $("opts").open) pvSchedule(0);
+  if (chosen && !$("opts").open && !pv.userClosed) $("opts").open = true;   // show what the result will look like right away (the toggle event starts the preview)
+  else if (chosen && $("opts").open) pvSchedule(0);
 }
 function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
 
@@ -316,6 +317,7 @@ async function pvRender() {
     if (pv.url) URL.revokeObjectURL(pv.url);
     pv.url = url;
     $("pv-img").src = url; $("pv-img").hidden = false;
+    pv.shown = true;
     const sel = pvSelected();
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
@@ -327,6 +329,8 @@ async function pvRender() {
   }
 }
 $("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
+// a user who closes the preview keeps it closed for the next file too
+$("opts").querySelector("summary").addEventListener("click", () => { pv.userClosed = $("opts").open; });
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
 function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
@@ -354,7 +358,7 @@ async function convert() {
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
-  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode });
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode, previewed: !!pv.shown });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `檔案超過 ${MAX_MB} MB，請勾選「只轉換部分頁面」或先壓縮 PDF` });
