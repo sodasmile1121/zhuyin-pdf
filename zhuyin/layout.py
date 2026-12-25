@@ -40,6 +40,7 @@ class LayoutOptions:
     body_pt: float = None
     line_height: float = None
     char_gap: float = 0.0
+    backing: bool = True       # keep-page layout only: white backing where the text lands on a dark or busy background (the user may turn it off)
 
     def __post_init__(self):
         if self.body_pt is None: self.body_pt = BODY_PT                  # read at construction time so scripts may still change layout.BODY_PT

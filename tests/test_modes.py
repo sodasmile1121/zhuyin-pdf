@@ -95,3 +95,30 @@ class TestApi(t.ApiTest):
             assert pv.status_code == 200 and pv.content[:2] == b"\xff\xd8", m
         bad = self.client.post("/api/convert?mode=fancy", content=pdf, headers=t.PDF)
         assert bad.status_code == 422 and self.error_code(bad) == "invalid_options"
+
+
+def _white_fills(page):
+    return [d for d in page.get_drawings() if d.get("fill") and min(d["fill"]) > 0.95]
+
+
+def test_keep_page_white_backing_only_on_dark_background_and_only_when_wanted():
+    from zhuyin.layout import LayoutOptions
+    dark = fitz.open()
+    p = dark.new_page(width=600, height=500)
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 40), False)
+    pix.set_rect(pix.irect, (40, 60, 90))                                   # a dark picture behind the text
+    p.insert_image(p.rect, pixmap=pix)
+    p.insert_text((40, 100), SENT, fontname="china-t", fontsize=14)
+    _, on = _convert(dark)
+    _, off = _convert(dark, options=LayoutOptions(backing=False))
+    assert _white_fills(on[0]) and not _white_fills(off[0])
+    _, light = _convert(_doc([("text", (40, 100), SENT, 14)]))               # plain white page: nothing to back
+    assert not _white_fills(light[0])
+
+
+class TestBackingApi(t.ApiTest):
+    def test_backing_switch(self):
+        pdf = _doc([("text", (40, 100), SENT, 14)]).tobytes()
+        assert self.client.post("/api/convert?backing=0", content=pdf, headers=t.PDF).status_code == 200
+        bad = self.client.post("/api/preview?backing=maybe", content=pdf, headers=t.PDF)
+        assert bad.status_code == 422 and self.error_code(bad) == "invalid_options"

@@ -292,7 +292,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     box_h = sum(h for _, h in lines) + 2 * PAD - size * 0.25
                     # Backing only where the text lands on a dark or busy part of the background (author's choice 2026-12-25);
                     # on a light, calm part (sky, wall, margin) the text sits straight on the page like the original text did
-                    if _needs_backing(sample, fitz.Rect(bx, y0, bx + box_w, y0 + box_h)):
+                    if opts.backing and _needs_backing(sample, fitz.Rect(bx, y0, bx + box_w, y0 + box_h)):
                         c.setFillColor(colors.white)
                         c.setFillAlpha(BACKING_ALPHA)
                         c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)

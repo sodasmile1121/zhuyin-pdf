@@ -210,6 +210,7 @@ function readOptions() {
   }
   const mode = document.querySelector('input[name="mode"]:checked').value;
   if (mode !== "keep") { custom = true; parts.push(`mode=${mode}`); }
+  else if (!$("backing").checked) { custom = true; parts.push("backing=0"); }     // the white backing only exists in the keep-page layout
   return { ok: true, custom, mode, query: custom ? parts.join("&") : "" };
 }
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
@@ -292,7 +293,10 @@ async function pvRender() {
 }
 $("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
-document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => pvSchedule(0)));
+function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
+document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
+$("backing").addEventListener("change", () => pvSchedule(0));
+syncMode();
 $("pv-page").addEventListener("input", () => pvSchedule(450));
 $("pv-prev").addEventListener("click", () => { $("pv-page").value = Math.max(1, (Number($("pv-page").value) || pv.page) - 1); pvSchedule(0); });
 $("pv-next").addEventListener("click", () => { $("pv-page").value = Math.min(pv.total || 9999, (Number($("pv-page").value) || pv.page) + 1); pvSchedule(0); });

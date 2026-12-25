@@ -65,14 +65,18 @@ PREVIEW_DPI = 110
 PREVIEW_PER_HOUR = 200                           # a wide safety cap per IP and instance, only to stop scripts hammering the preview (previews don't use the daily conversion quota)
 
 
-def _parse_options(font_pt, line_height, char_gap) -> Optional[LayoutOptions]:
-    """Layout numbers from the query string; None when none was given (defaults). Raises ValueError with a user-facing message."""
-    if font_pt is None and line_height is None and char_gap is None:
+def _parse_options(font_pt, line_height, char_gap, backing=None) -> Optional[LayoutOptions]:
+    """Layout numbers (and the keep-page backing switch, "0" or "1") from the query string; None when none was given (defaults).
+    Raises ValueError with a user-facing message."""
+    if font_pt is None and line_height is None and char_gap is None and backing is None:
         return None
+    if backing not in (None, "", "0", "1"):
+        raise ValueError("白底的設定看不懂")
     try:
         opts = LayoutOptions(body_pt=float(font_pt) if font_pt not in (None, "") else None,
                              line_height=float(line_height) if line_height not in (None, "") else None,
-                             char_gap=float(char_gap) if char_gap not in (None, "") else 0.0)
+                             char_gap=float(char_gap) if char_gap not in (None, "") else 0.0,
+                             backing=backing != "0")
     except (TypeError, ValueError):
         raise ValueError("字體大小、行距和字間要填數字")
     opts.validate()
@@ -154,7 +158,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/convert")
     async def convert(request: Request, pages: Optional[str] = None, font_pt: Optional[str] = None,
-                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None):
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None,
+                      backing: Optional[str] = None):
         started = time.monotonic()
         trace = (request.headers.get("x-cloud-trace-context") or "").split("/")[0] or None
         request_id = secrets.token_hex(4)                       # 8 random characters, unrelated to the file contents or the user
@@ -168,7 +173,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
             return fail("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
         try:
-            layout_opts = _parse_options(font_pt, line_height, char_gap)
+            layout_opts = _parse_options(font_pt, line_height, char_gap, backing)
         except ValueError as e:
             return fail("invalid_options", str(e), 422)
         mode = mode or "keep"
@@ -260,13 +265,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/preview")
     async def preview(request: Request, pages: Optional[str] = "1", font_pt: Optional[str] = None,
-                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None):
+                      line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None,
+                      backing: Optional[str] = None):
         """Render the first output page of the (already sliced, usually one-page) PDF as a JPEG so the user can see the layout numbers at work.
         Nothing is stored and the daily conversion quota is not used."""
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
             return _error("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
         try:
-            layout_opts = _parse_options(font_pt, line_height, char_gap)
+            layout_opts = _parse_options(font_pt, line_height, char_gap, backing)
         except ValueError as e:
             return _error("invalid_options", str(e), 422)
         mode = mode or "keep"
