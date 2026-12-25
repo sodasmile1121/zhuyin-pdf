@@ -70,6 +70,11 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures
     right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] +
                 [p.x0 - GAP for p in pic_beside] + [hx1 - EDGE])
     left = max([o.bbox[2] + GAP for o in others if o is not b and beside(o) and o.bbox[2] <= x0 + 1] + [hx0 + EDGE])
+    if b.column:                                  # a page with two text columns: stay inside this block's column
+        if b.column[1] is not None:
+            right = min(right, b.column[1] - GAP / 2)
+        if b.column[0] is not None:
+            left = max(left, b.column[0] + GAP / 2)
     if b.align == "center":                       # centred text grows on both sides
         cx = (x0 + x1) / 2
         half = min(cx - left, right - cx)
@@ -100,10 +105,12 @@ def _chunks(ts, opts, text: str, size: float, region: fitz.Rect) -> list:
     return chunks
 
 
-def _free_bands(page, W: float, H: float) -> list:
-    """Vertical bands (y0, y1) of the page that no sizeable picture covers (pictures narrower than a quarter of the page don't count)."""
+def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None) -> list:
+    """Vertical bands (y0, y1) of the column x0..x1 (default: the whole width) that no sizeable picture covers
+    (pictures narrower than a quarter of the column, or outside it, don't count)."""
+    x1 = W if x1 is None else x1
     taken = sorted((max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in page.get_image_info())
-                   if r[2] - r[0] >= W * 0.25 and r[3] > r[1])
+                   if min(r[2], x1) - max(r[0], x0) >= (x1 - x0) * 0.25 and r[3] > r[1])
     free, y = [], EDGE
     for a, b in taken:
         if a > y:
@@ -229,21 +236,33 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             #    tall enough) gets the text on top of the picture.
             if rest:
                 # columns: the two halves of a spread, otherwise the whole width
+                # columns: the two halves of a spread, the two text columns of the page, otherwise the whole width
                 spread = len({half for _, half in placed}) > 1
-                cols = [(EDGE, W / 2 - EDGE), (W / 2 + EDGE, W - EDGE)] if spread else [(EDGE, W - EDGE)]
-                bands_free = _free_bands(page, W, H)
+                gutter = next((c for t in texts if t.column for c in t.column if c is not None), None)
+                if spread:
+                    cols, split = [(EDGE, W / 2 - EDGE), (W / 2 + EDGE, W - EDGE)], W / 2
+                elif gutter:
+                    cols, split = [(EDGE, gutter - GAP / 2), (gutter + GAP / 2, W - EDGE)], gutter
+                else:
+                    cols, split = [(EDGE, W - EDGE)], None
+                col_top = min((t.bbox[1] for t in texts if t.column), default=EDGE)     # below a title that spans both columns
                 min_band = 2.5 * opts.body_pt * opts.line_height
-                all_picture = sum(b - a for a, b in bands_free) < 0.4 * (H - 2 * EDGE)   # a page that is (nearly) all picture
-                page_bands = [(EDGE, H - EDGE)] if all_picture else [(a, b) for a, b in bands_free if b - a >= min_band] or [(EDGE, H - EDGE)]
-                more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in page_bands]
-                # first page: only what lies below the last text in place (in the column where the flow starts and the ones after it)
-                start_col = 1 if spread and flow_x >= W / 2 else 0
+
+                def bands(x0, x1):
+                    free = _free_bands(page, W, H, x0, x1)
+                    if sum(b - a for a, b in free) < 0.4 * (H - 2 * EDGE):           # (nearly) all picture: write on top of it
+                        return [(EDGE, H - EDGE)]
+                    return [(a, b) for a, b in free if b - a >= min_band] or [(EDGE, H - EDGE)]
+
+                more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in bands(x0, x1)]
+                # first page: what lies below the last text in place (in the column where the flow starts), then the later columns
+                start_col = 1 if split is not None and flow_x >= split else 0
                 first_areas = []
                 for ci, (x0, x1) in enumerate(cols):
                     if ci < start_col:
                         continue
-                    for a, b in page_bands:
-                        top = max(a, flow_top) if ci == start_col else a
+                    for a, b in bands(x0, x1):
+                        top = max(a, flow_top) if ci == start_col else (max(a, col_top) if gutter else a)
                         if b - top >= min_band:
                             first_areas.append((x0, x1, top, b))
                 areas = first_areas

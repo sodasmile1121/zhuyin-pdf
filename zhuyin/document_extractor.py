@@ -33,6 +33,7 @@ class TextBlock:
     bbox: tuple = (0, 0, 0, 0)
     vertical: bool = False  # every line in the block has a single character (vertical text)
     rotated: bool = False   # text direction is not horizontal (rotated text)
+    column: tuple = None    # (x0, x1) limits of its text column when the page has two columns; None: no columns (x0 / x1 may be None)
 
 
 @dataclass
@@ -304,6 +305,11 @@ def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock
     if best is None:
         return _merge_wrapped_lines(by_pos(blocks))
     _, left, right = best
+    gutter_l, gutter_r = max(b.bbox[2] for b in left), min(b.bbox[0] for b in right)
+    for b in left:
+        b.column = (None, (gutter_l + gutter_r) / 2)            # the keep-page layout grows text only inside its own column
+    for b in right:
+        b.column = ((gutter_l + gutter_r) / 2, None)
     cols = set(map(id, left)) | set(map(id, right))
     spanning = [b for b in blocks if id(b) not in cols]
     body_top = min(b.bbox[1] for b in left + right)
