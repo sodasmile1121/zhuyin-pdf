@@ -87,8 +87,6 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 @media (min-width: 900px) and (min-height: 600px) {
   main { height: 100vh; display: flex; flex-direction: column; padding: 14px 18px 6px; }
   .head { flex: none; margin-bottom: 10px; }
-  .logo-in { font-size: 1.7rem; padding: 4px 18px 6px; }
-  .lead { margin-top: 6px; font-size: .95rem; }
   .card { flex: 1; min-height: 0; padding: 20px 0; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
   .a-side { min-height: 0; gap: 8px; }
   .a-side .pv { gap: 6px; }
