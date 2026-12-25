@@ -82,6 +82,7 @@ function setFile(f) {
   $("partial").checked = false;
   $("pages").value = "";
   $("chips").textContent = "";
+  resetLayout(true);                   // and so do the layout settings on the right: back to the defaults
   if (f) {
     setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`);
     if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
@@ -370,7 +371,13 @@ $("pv-next").addEventListener("click", () => {
   pv.sub = 1; pv.subTotal = 1;
   pvNav(); pvSchedule(0);
 });
-$("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); $("backing").checked = true; showOptMsg(""); pvSchedule(0); });
+function resetLayout(withMode) {      // the numbers and the white backing; a new file also puts the layout back to 保留原頁
+  OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); });
+  $("backing").checked = true;
+  showOptMsg("");
+  if (withMode) { document.querySelector('input[name="mode"][value="keep"]').checked = true; syncMode(); }
+}
+$("opt-reset").addEventListener("click", () => { resetLayout(false); pvSchedule(0); });
 
 async function convert() {
   if (!chosen) return;
