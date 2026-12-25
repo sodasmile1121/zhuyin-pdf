@@ -37,10 +37,10 @@ __UMAMI__
         </div>
       </div>
 
-      <div class="a-side idle" id="pv-pane" aria-label="預覽與版面">
+      <div class="a-preview idle" id="pv-pane" aria-label="預覽">
         <p class="field-label pv-title">預覽</p>
-        <div class="pv">
-          <div class="pv-frame"><img id="pv-img" class="pv-img" alt="預覽" hidden><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p></div>
+        <div class="pv-frame">
+          <div class="pv-stage"><img id="pv-img" class="pv-img" alt="預覽" hidden><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p></div>
           <div class="pv-bar">
             <div class="pv-nav">
               <button type="button" id="pv-prev" class="pv-btn" aria-label="上一頁">‹</button>
@@ -55,17 +55,20 @@ __UMAMI__
             </label>
           </div>
         </div>
+      </div>
+
+      <div class="a-settings idle" id="set-pane" aria-label="版面設定">
         <fieldset class="modes">
-          <legend class="field-label">版面</legend>
+          <legend class="sr-only">版面</legend>
           <label class="mode"><input type="radio" name="mode" value="keep" checked><span><b>保留原頁</b></span></label>
           <label class="mode"><input type="radio" name="mode" value="reflow"><span><b>圖上文下</b></span></label>
           <label class="mode"><input type="radio" name="mode" value="text"><span><b>純文字</b></span></label>
         </fieldset>
         <div class="a-nums">
           <div class="opt-grid">
-            <label class="opt"><span class="opt-name">字體大小</span><span class="opt-in"><input type="number" id="o-font" min="10" max="40" step="1" value="18" inputmode="decimal"><i>pt</i></span><small>10 到 40，預設 18</small></label>
-            <label class="opt"><span class="opt-name">行距</span><span class="opt-in"><input type="number" id="o-line" min="1.3" max="4" step="0.05" value="1.95" inputmode="decimal"><i>倍</i></span><small>1.3 到 4，預設 1.95</small></label>
-            <label class="opt"><span class="opt-name">字間</span><span class="opt-in"><input type="number" id="o-gap" min="0" max="20" step="0.5" value="0" inputmode="decimal"><i>pt</i></span><small>0 到 20，預設 0</small></label>
+            <label class="opt" title="10 到 40，預設 18"><span class="opt-name">字體大小</span><input type="number" id="o-font" min="10" max="40" step="1" value="18" inputmode="decimal"><i>pt</i></label>
+            <label class="opt" title="1.3 到 4，預設 1.95"><span class="opt-name">行距</span><input type="number" id="o-line" min="1.3" max="4" step="0.05" value="1.95" inputmode="decimal"><i>倍</i></label>
+            <label class="opt" title="0 到 20，預設 0"><span class="opt-name">字間</span><input type="number" id="o-gap" min="0" max="20" step="0.5" value="0" inputmode="decimal"><i>pt</i></label>
             <button type="button" id="opt-reset" class="btn btn-soft">還原預設值</button>
           </div>
           <p id="opt-msg" class="field-msg" aria-live="polite" hidden></p>

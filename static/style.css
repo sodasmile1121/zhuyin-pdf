@@ -28,80 +28,77 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 @media (max-width: 520px) { .lead { font-size: clamp(12px, calc((100vw - 36px) / 26.5), 16px); } }
 
 /* Card */
-.card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px;
-        grid-template-areas: "upload" "pages" "side" "go" "out"; }
+.card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px; position: relative;
+        grid-template-areas: "upload" "pages" "preview" "settings" "go" "out"; }
 .card > .drop { grid-area: upload; } .a-pages { grid-area: pages; display: grid; gap: 10px; }
-.a-side { grid-area: side; display: grid; gap: 12px; }
+.a-preview { grid-area: preview; display: grid; gap: 8px; } .a-settings { grid-area: settings; display: grid; gap: 10px; }
 .card > .go-wrap { grid-area: go; } .a-out { grid-area: out; display: grid; gap: 18px; }
 .a-out:not(:has(> :not([hidden]))) { display: none; }       /* nothing to say yet: take no room */
 .pv-title { margin-bottom: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* What a user who keeps the defaults needs stands out (a big upload box, a big convert button). The preview and the optional
    settings (layout, numbers, reset) only appear once a file is chosen, and the settings are small and quiet */
 .a-pages .check { font-size: .9rem; gap: 10px; }
 .a-pages .check .check-box { width: 18px; height: 18px; margin-top: 2px; }
 .a-pages .check input:checked + .check-box::after { width: 9px; height: 5px; }
 .a-pages .check small { font-size: .78rem; }
-.a-side .modes { gap: 8px; }
-.a-side .modes legend { font-size: .82rem; color: var(--muted); margin-bottom: 6px; }
-.a-side .modes .mode > span { padding: 6px; font-size: .88rem; border-radius: 8px; }
-.a-nums { display: grid; gap: 8px; }
-.a-nums .opt { gap: 3px; }
-.a-nums .opt-name { font-size: .82rem; color: var(--muted); }
-.a-nums input[type=number] { font-size: .9rem; padding: 5px 4px; }
-.a-nums .opt-in i { font-size: .8rem; }
-.a-nums .opt small { font-size: .72rem; }
-.pv-bar { display: grid; gap: 8px; justify-items: center; }
-.pv-bar .pv-nav { margin-top: 0; }
-.pv-bar #backing-row { justify-self: start; }
-.opt-grid #opt-reset { grid-column: 1 / -1; }
-.btn.btn-soft { padding: 9px 16px; font-size: .92rem; background: var(--green-soft); color: var(--green-dark); border: 1px solid var(--green); }
-.btn.btn-soft:hover:not(:disabled) { background: #dce9e1; }
 .card > .go-wrap .btn { padding: 18px 24px; font-size: 1.15rem; }
 .card > .drop { min-height: 220px; }
 .card > .drop .drop-main { font-size: 1.1rem; }
 .card > .drop svg { flex: none; }                    /* the icon keeps its size when the box gets short */
-.a-side.idle .pv-nav, .a-side.idle #backing-row, .a-side.idle .modes, .a-side.idle .a-nums { display: none; }
-.a-side.idle { display: none; }                       /* phones: nothing of the preview until a file is chosen */
-/* Desktop: an open book of two equal pages. Left page: file, pages, convert, result; right page: the preview and the layout settings */
+/* preview: the page arrows and the backing switch sit inside the preview box, at its foot */
+.a-preview .pv-frame { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; min-height: 0; }
+.pv-stage { flex: 1; display: grid; place-items: center; min-height: 200px; position: relative; }
+.pv-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 2px 4px 0; }
+.pv-bar .pv-nav { margin: 0; gap: 6px; }
+.pv-bar .pv-btn { width: 34px; height: 34px; font-size: 1.2rem; }
+.pv-bar .pv-page input { width: 3.2em; padding: 4px; }
+.pv-bar .pv-total { font-size: .82rem; }
+/* settings: the layout buttons, then the numbers with their names inside the boxes and the reset button */
+.a-settings .modes { gap: 8px; }
+.a-settings .modes .mode > span { padding: 6px; font-size: .88rem; border-radius: 8px; }
+.a-nums { display: grid; gap: 6px; }
+.a-nums .opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.a-nums .opt { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px; border: 1px solid #aebdb3; border-radius: 8px; background: #fff; cursor: text; }
+.a-nums .opt:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
+.a-nums .opt:has(input.bad) { border-color: var(--red); }
+.a-nums .opt-name { flex: none; font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.a-nums .opt input[type=number] { flex: 1; width: 100%; min-width: 2.4em; padding: 6px 0; border: 0; background: none; box-shadow: none; text-align: right; font-size: .95rem; }
+.a-nums .opt i { flex: none; font-size: .8rem; color: var(--muted); }
+.a-nums .opt-grid #opt-reset { grid-column: 1 / -1; }
+.btn.btn-soft { padding: 8px 16px; font-size: .92rem; background: var(--green-soft); color: var(--green-dark); border: 1px solid var(--green); }
+.btn.btn-soft:hover:not(:disabled) { background: #dce9e1; }
+.a-preview.idle, .a-settings.idle { display: none; }      /* phones: nothing of the preview or the settings until a file is chosen */
+/* Desktop: an open book of two equal pages. Left page: file, pages, convert, result. Right page: the preview, as tall as the upload
+   box beside it, then the layout settings level with the page selection and the convert button */
 @media (min-width: 900px) {
   main { max-width: 1140px; }
-  .a-side .pv-title { display: none; }                       /* the right page is obviously the preview */
-  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0; padding: 28px 0; row-gap: 16px;
-          grid-template-areas: "upload side" "pages side" "go side" "out side";
-          grid-template-rows: minmax(320px, 1fr) auto auto auto; }        /* the upload box takes the spare height */
-  .card > :not(.a-side) { margin: 0 32px; }
-  .a-side { display: flex; flex-direction: column; gap: 12px; padding: 0 32px; border-left: 1px dashed var(--line); }
-  .a-side .pv { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-  .a-side .pv-frame { flex: 1; min-height: 380px; position: relative; }       /* the preview takes most of the page */
-  .a-side .pv-img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain; background: none; box-shadow: none; }
-  .a-side .pv-nav { margin-top: 0; }
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; padding: 28px 32px; row-gap: 16px;
+          grid-template-areas: "upload preview" "pages settings" "go settings" "out .";
+          grid-template-rows: minmax(320px, 1fr) auto auto auto; }
+  .card::before { content: ""; position: absolute; top: 28px; bottom: 28px; left: 50%; border-left: 1px dashed var(--line); }   /* the spine */
+  .a-preview .pv-title { display: none; }                       /* the right page is obviously the preview */
+  .a-preview { display: flex; flex-direction: column; min-height: 0; }
+  .a-preview .pv-frame { flex: 1; }
+  .a-preview .pv-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: none; box-shadow: none; }
+  .a-settings { align-self: start; }
+  .a-nums .opt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  .a-nums .opt-grid #opt-reset { grid-column: auto; white-space: nowrap; padding: 6px 14px; }
   /* before a file is chosen the right page is empty but keeps its size, so nothing jumps when the settings appear */
-  .a-side.idle .pv-nav, .a-side.idle .a-nums { display: grid; visibility: hidden; }
-  .a-side.idle .pv-nav { display: flex; }
-  .a-side.idle .modes { display: grid; visibility: hidden; }
-  .a-side.idle #backing-row:not([hidden]) { display: flex; visibility: hidden; }
-  .a-side.idle { display: flex; }
-  .a-side.idle .pv-frame { min-height: 380px; }
+  .a-preview.idle { display: flex; }
+  .a-preview.idle .pv-bar { visibility: hidden; }
+  .a-settings.idle { display: grid; visibility: hidden; }
 }
 /* Desktop tall enough: the whole page fits the window without scrolling (author's choice 2026-12-25). The card takes the height
-   left under a compact header; the upload box and the preview give and take the spare room (the result shrinks the upload box) */
+   left under the logo; the upload box and the preview beside it give and take the spare room (the result shrinks both) */
 @media (min-width: 900px) and (min-height: 600px) {
   main { height: 100vh; display: flex; flex-direction: column; padding: 30px 18px 10px; max-width: 1080px; }
   .head { flex: none; margin-bottom: 26px; }                  /* room around the logo, so the card doesn't crowd it */
   .logo-in { font-size: 2.2rem; padding: 8px 22px 10px; }
-  .card { flex: 1; min-height: 0; padding: 20px 0; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
-  .a-side { min-height: 0; gap: 8px; }
-  .a-side .pv { gap: 6px; }
-  .a-nums { gap: 4px; }
-  .a-side .btn.btn-soft { padding: 6px 14px; }
-  /* compact settings: page arrows and the backing switch on one row, the numbers and the reset button on one row, no range hints */
-  .pv-bar { display: flex; justify-content: space-between; align-items: center; }
-  .pv-bar .pv-nav { justify-content: flex-start; }
-  .a-nums .opt-grid { grid-template-columns: repeat(3, 1fr) auto; align-items: end; gap: 10px; }
-  .a-nums .opt-grid #opt-reset { grid-column: auto; white-space: nowrap; }
-  .a-nums .opt small { display: none; }
-  .a-side .pv-frame, .a-side.idle .pv-frame { min-height: 0; }
+  .card { flex: 1; min-height: 0; padding: 20px 32px; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
+  .card::before { top: 20px; bottom: 20px; }
   .card > .drop { min-height: 0; }
+  .pv-stage { min-height: 0; }
   .foot { flex: none; margin-top: 6px; line-height: 1.5; }
   .foot-links { margin-top: 0; }
   .foot-links .foot-br { display: inline; }
@@ -142,8 +139,8 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-img { border-radius: 4px; display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
 .pv-img[hidden] { display: none; }
 .pv-note { color: var(--muted); font-size: .88rem; text-align: center; }
-.pv-frame:has(> .pv-img[hidden]) { background: none; border-color: transparent; }      /* nothing to show yet: no empty box */
-.pv-frame:has(> .pv-img[hidden]) .pv-note:not(.bad) { color: #a3b0a7; }
+.pv-frame:has(.pv-img[hidden]) { background: none; border-color: transparent; }      /* nothing to show yet: no empty box */
+.pv-frame:has(.pv-img[hidden]) .pv-note:not(.bad) { color: #a3b0a7; }
 .pv-note.bad { color: var(--red); }
 .pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
 .pv-btn { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; border: 1px solid var(--green); border-radius: 10px; background: #fff; color: var(--green-dark); cursor: pointer; }

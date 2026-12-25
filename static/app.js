@@ -253,7 +253,8 @@ function pvReset() {           // a new file was chosen
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
   pvNote(chosen ? "" : "選好 PDF 後，這裡會顯示轉換後的樣子");
-  $("pv-pane").classList.toggle("idle", !chosen);       // no file yet: no page arrows or backing switch to play with
+  $("pv-pane").classList.toggle("idle", !chosen);       // no file yet: no page arrows, backing switch or layout settings to play with
+  $("set-pane").classList.toggle("idle", !chosen);
   pvNav();
   if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
   if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
