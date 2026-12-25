@@ -22,6 +22,10 @@ from zhuyin.zhuyin_painter import REGULAR, register_fonts
 EDGE = 18.0           # keep text this far from the page edge (pt)
 GAP = 6.0             # between a grown region and the next block
 PAD = 4.0             # space kept around the written text inside its region
+BACKING_ALPHA = 0.82  # white backing, only where the text lands on a dark or busy part of the picture
+BUSY_DPI = 30         # resolution of the background sample used to decide that
+LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which the background counts as light
+CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -104,6 +108,20 @@ def _free_bands(page, W: float, H: float) -> list:
     if y < H - EDGE:
         free.append((y, H - EDGE))
     return [(a, b) for a, b in free if b > a]
+
+
+def _needs_backing(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
+    """True when the background under rect (page coordinates) is dark or busy, judged on a small grey rendering."""
+    k = BUSY_DPI / 72.0
+    x0, x1 = max(0, int(rect.x0 * k)), min(sample.width, int(rect.x1 * k) + 1)
+    y0, y1 = max(0, int(rect.y0 * k)), min(sample.height, int(rect.y1 * k) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    buf, w = sample.samples, sample.width
+    vals = [buf[y * w + x] for y in range(y0, y1) for x in range(x0, x1)]
+    mean = sum(vals) / len(vals)
+    std = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+    return mean < LIGHT_MIN or std > CALM_MAX
 
 
 def _line_text(ln) -> str:
@@ -260,6 +278,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             n_out = len(per_out)
 
             bg = _background(doc, no - 1, texts)
+            sample = bg[0].get_pixmap(dpi=BUSY_DPI, colorspace=fitz.csGRAY, alpha=False)
             buf = io.BytesIO()
             c = canvas.Canvas(buf, pagesize=(W, H))
             for k in range(n_out):
@@ -270,7 +289,14 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     box_w = avail_w if full else max(widths) + 2 * PAD
                     bx = x0 + (avail_w - box_w) / 2 if align == "center" else x0
                     top = H - y0                     # reportlab: y grows upwards
-                    # no backing: the text sits straight on the original background, like the original text did (author's choice)
+                    box_h = sum(h for _, h in lines) + 2 * PAD - size * 0.25
+                    # Backing only where the text lands on a dark or busy part of the background (author's choice 2026-12-25);
+                    # on a light, calm part (sky, wall, margin) the text sits straight on the page like the original text did
+                    if _needs_backing(sample, fitz.Rect(bx, y0, bx + box_w, y0 + box_h)):
+                        c.setFillColor(colors.white)
+                        c.setFillAlpha(BACKING_ALPHA)
+                        c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)
+                        c.setFillAlpha(1)
                     yy = top - PAD
                     for (ln, h), w in zip(lines, widths):
                         x = bx + PAD + ((box_w - 2 * PAD - w) / 2 if align == "center" else 0)

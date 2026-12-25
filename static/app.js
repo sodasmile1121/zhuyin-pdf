@@ -204,7 +204,7 @@ function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classLi
 function pvNav() {
   $("pv-prev").disabled = pv.page <= 1;
   $("pv-next").disabled = !pv.total || pv.page >= pv.total;
-  setText($("pv-total"), pv.total ? `（共 ${pv.total} 頁）` : "");
+  setText($("pv-total"), pv.total ? `共 ${pv.total} 頁` : "");
   $("pv-page").max = pv.total || "";
 }
 function pvReset() {           // a new file was chosen
@@ -294,7 +294,7 @@ async function convert() {
   track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
-      showError({ message: `檔案超過 ${MAX_MB} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF` });
+      showError({ message: `檔案超過 ${MAX_MB} MB，請勾選「只轉換部分頁面」或先壓縮 PDF` });
       return;
     }
     $("go").dataset.busy = "1";

@@ -177,7 +177,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         fields["mode"] = mode
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
-            return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
+            return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB，請勾選「只轉換部分頁面」或先壓縮 PDF", 413)
 
         tmp = tempfile.mkdtemp(prefix="zhuyin_")
         try:
@@ -187,7 +187,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 async for chunk in request.stream():          # check the size while reading; don't trust Content-Length
                     size += len(chunk)
                     if size > cfg.max_file_bytes:
-                        return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限，請勾選「只轉換部分頁面」，或先壓縮 PDF", 413)
+                        return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB，請勾選「只轉換部分頁面」或先壓縮 PDF", 413)
                     if len(head) < 1024:
                         head += chunk[:1024 - len(head)]
                     f.write(chunk)
