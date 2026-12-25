@@ -382,3 +382,35 @@ class TestProgress(ApiTest):
         self.assertEqual(r.status_code, 200)
         self.assertIn("application/json", r.headers["content-type"])
         self.assertIn("download_url", r.json())
+
+
+class TestPreviewPageCache(ApiTest):
+    """A page sent for preview is kept in memory for a few minutes: new numbers on it need no new upload."""
+
+    def test_second_preview_needs_no_upload(self):
+        r = self.client.post("/api/preview?font_pt=18", content=make_pdf(1), headers=PDF)
+        self.assertEqual(r.status_code, 200)
+        pid = r.headers["x-page-id"]
+        self.assertRegex(pid, r"^[0-9a-f]{64}$")
+        r2 = self.client.post(f"/api/preview?font_pt=30&page={pid}", headers=PDF)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.headers["content-type"], "image/jpeg")
+        self.assertNotEqual(r.content, r2.content)            # really drawn again with the new size
+
+    def test_unknown_page_asks_for_the_page(self):
+        r = self.client.post("/api/preview?page=" + "0" * 64, headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "page_needed"))
+        r = self.client.post("/api/preview?page=../../etc", headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "page_needed"))
+
+    def test_cache_forgets_old_pages(self):
+        from app.main import PageCache
+        c = PageCache(ttl=0.05, max_bytes=15)
+        a = c.put(b"%PDF-aaaa")
+        self.assertEqual(c.get(a), b"%PDF-aaaa")
+        b = c.put(b"%PDF-bbbbbb")                              # over the size cap: the oldest page goes
+        self.assertIsNone(c.get(a))
+        self.assertEqual(c.get(b), b"%PDF-bbbbbb")
+        time.sleep(0.08)
+        self.assertIsNone(c.get(b))                            # past its time
+        self.assertEqual(c.size, 0)

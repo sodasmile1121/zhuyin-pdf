@@ -237,7 +237,7 @@ function readOptions() {
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
 // sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
-const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), prectl: null, preKey: "" };
+const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), ids: new Map(), prectl: null, preKey: "" };
 const PV_CACHE_MAX = 60;
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
@@ -272,6 +272,7 @@ function pvForget() {          // drop the remembered pictures (another file, or
   pv.cache.forEach((pr) => pr.then((e) => e.url && URL.revokeObjectURL(e.url), () => {}));
   pv.cache.clear();
   pv.nOf.clear();
+  pv.ids.clear();
 }
 function pvReset() {           // a new file was chosen
   pvForget();
@@ -322,10 +323,20 @@ function pvFetch(doc, page, sub, query, signal) {
   const key = pvKey(page, sub, query);
   if (pv.cache.has(key)) return pv.cache.get(key);
   const pr = (async () => {
-    const one = await window.PDFLib.PDFDocument.create();
-    (await one.copyPages(doc, [page - 1])).forEach((p) => one.addPage(p));
-    const body = new Blob([await one.save()], { type: "application/pdf" });
-    const resp = await fetch(`/api/preview?pages=1&out=${sub}` + (query ? "&" + query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal });
+    const url = `/api/preview?pages=1&out=${sub}` + (query ? "&" + query : "");
+    let resp = null;
+    const id = pv.ids.get(page);
+    if (id) {             // the server keeps a page it has seen for a few minutes: new numbers need no new upload
+      resp = await fetch(url + "&page=" + id, { method: "POST", headers: { "Content-Type": "application/pdf" }, signal });
+      if (resp.status === 409) { pv.ids.delete(page); resp = null; }       // that server no longer has it: send it again
+    }
+    if (!resp) {
+      const one = await window.PDFLib.PDFDocument.create();
+      (await one.copyPages(doc, [page - 1])).forEach((p) => one.addPage(p));
+      const body = new Blob([await one.save()], { type: "application/pdf" });
+      resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal });
+    }
+    if (resp.headers.get("X-Page-Id")) pv.ids.set(page, resp.headers.get("X-Page-Id"));
     if (!resp.ok) {
       let msg = "預覽失敗了，請稍後再試";
       try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }

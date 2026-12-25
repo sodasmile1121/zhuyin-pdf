@@ -5,7 +5,9 @@ GET  /api/download/{id}          download the result (valid for 24 hours)
 GET  /healthz                    health check
 """
 import asyncio
+import collections
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -62,6 +64,46 @@ FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 THUMB_DPI = 90
 PREVIEW_DPI = 110
+PREVIEW_PAGE_TTL = 600                           # a page sent for preview is kept in memory this long (seconds), so new numbers need no new upload
+PREVIEW_PAGE_CACHE_BYTES = 200 * 1024 * 1024     # at most this much in all; the oldest pages go first (author's decision 2026-12-25)
+
+
+class PageCache:
+    """Pages sent for preview, kept in this instance's memory only (never on disk or in storage) for a few minutes, found
+    by the SHA-256 of their bytes, so trying other numbers on the same page doesn't upload it again."""
+
+    def __init__(self, ttl: float = PREVIEW_PAGE_TTL, max_bytes: int = PREVIEW_PAGE_CACHE_BYTES):
+        self.ttl, self.max_bytes = ttl, max_bytes
+        self.items: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()
+        self.size = 0
+
+    def _drop_old(self) -> None:
+        now = time.monotonic()
+        while self.items:
+            key, (data, until) = next(iter(self.items.items()))
+            if until > now and self.size <= self.max_bytes:
+                break
+            self.items.pop(key)
+            self.size -= len(data)
+
+    def put(self, data: bytes) -> str:
+        key = hashlib.sha256(data).hexdigest()
+        old = self.items.pop(key, None)
+        if old:
+            self.size -= len(old[0])
+        self.items[key] = (data, time.monotonic() + self.ttl)
+        self.size += len(data)
+        self._drop_old()
+        return key
+
+    def get(self, key: str) -> Optional[bytes]:
+        self._drop_old()
+        hit = self.items.get(key)
+        if not hit:
+            return None
+        self.items.move_to_end(key)
+        self.items[key] = (hit[0], time.monotonic() + self.ttl)
+        return hit[0]
 PREVIEW_PER_HOUR = 200                           # a wide safety cap per IP and instance, only to stop scripts hammering the preview (previews don't use the daily conversion quota)
 
 
@@ -330,14 +372,17 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 shutil.rmtree(tmp, ignore_errors=True)
 
     preview_hits: dict = {}
+    page_cache = PageCache()
 
     @app.post("/api/preview")
     async def preview(request: Request, pages: Optional[str] = "1", font_pt: Optional[str] = None,
                       line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None,
-                      backing: Optional[str] = None, out: Optional[str] = "1"):
+                      backing: Optional[str] = None, out: Optional[str] = "1", page: Optional[str] = None):
         """Render output page `out` (1-based, clamped to the last) of the (already sliced, usually one-page) PDF as a JPEG so the user can see
         the layout numbers at work; a source page that needs several output pages can be looked at page by page.
-        Nothing is stored and the daily conversion quota is not used."""
+        The page sent is kept in memory for a few minutes (PageCache) and its id comes back in X-Page-Id: asking again with
+        ?page=<id> and no body uses it without a new upload (409 page_needed when this instance no longer has it: send it again).
+        Nothing goes to disk or storage and the daily conversion quota is not used."""
         if pages is not None and len(pages) > MAX_PAGES_PARAM_LEN:
             return _error("page_selection_invalid", "頁碼的格式看不懂，內容太長了", 422)
         try:
@@ -347,6 +392,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         mode = mode or "keep"
         if mode not in MODES:
             return _error("invalid_options", "版面只能選「保留原頁」、「圖上文下」或「純文字」", 422)
+        cached = None
+        if page:
+            cached = page_cache.get(page) if re.fullmatch(r"[0-9a-f]{64}", page) else None
+            if cached is None:
+                return _error("page_needed", "請重新送出這一頁", 409)
         ip = _client_ip(request, cfg.trust_proxy_header)
         now = time.monotonic()
         hits = [t for t in preview_hits.get(ip, []) if now - t < 3600]
@@ -363,17 +413,20 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         tmp = tempfile.mkdtemp(prefix="zhuyin_pv_")
         try:
             in_path, out_path = os.path.join(tmp, "in.pdf"), os.path.join(tmp, "out.pdf")
-            size, head = 0, b""
-            with open(in_path, "wb") as f:
+            if cached is None:
+                body, size = [], 0
                 async for chunk in request.stream():
                     size += len(chunk)
                     if size > cfg.max_file_bytes:
                         return _error("file_too_large", f"檔案超過 {cfg.max_file_mb} MB 的上限", 413)
-                    if len(head) < 1024:
-                        head += chunk[:1024 - len(head)]
-                    f.write(chunk)
-            if b"%PDF-" not in head:
-                return _error("not_pdf", "這不是 PDF 檔案，請選擇 .pdf 檔", 400)
+                    body.append(chunk)
+                cached = b"".join(body)
+                if b"%PDF-" not in cached[:1024]:
+                    return _error("not_pdf", "這不是 PDF 檔案，請選擇 .pdf 檔", 400)
+                page = page_cache.put(cached)
+            with open(in_path, "wb") as f:
+                f.write(cached)
+            keep = {"X-Page-Id": page}
             try:
                 await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
             except asyncio.TimeoutError:
@@ -392,7 +445,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     if not src[0].get_images():
                         return _error("blank_page", "這一頁沒有內容，轉換時會略過", 422)
                     jpg = src[0].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
-                return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Output-Pages": "1", "X-Image-Only": "1"})
+                return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Output-Pages": "1", "X-Image-Only": "1", **keep})
             finally:
                 slots.release()
             with fitz.open(out_path) as out_doc:
@@ -400,7 +453,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 k = min(n, max(1, int(out))) if (out or "").isdigit() else 1
                 jpg = out_doc[k - 1].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
             return Response(jpg, media_type="image/jpeg",
-                            headers={"Cache-Control": "no-store", "X-Output-Pages": str(n), "X-Output-Page": str(k)})
+                            headers={"Cache-Control": "no-store", "X-Output-Pages": str(n), "X-Output-Page": str(k), **keep})
         except Exception:
             return _error("server_error", "預覽時發生了預期之外的錯誤，請稍後再試", 500)
         finally:
