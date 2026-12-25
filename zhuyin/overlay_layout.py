@@ -14,7 +14,7 @@ import fitz
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 
-from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _bordered_tables, _merge_char_blocks, _merge_wrapped_lines, _text_blocks)
+from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _bordered_tables, _merge_char_blocks, _ordered_paragraphs, _text_blocks)
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -56,16 +56,19 @@ def _page_blocks(page) -> list:
     out = []
     for x0, x1 in halves:
         mine = [t for t in texts if x0 <= cx(t) < x1 or (x1 == W and cx(t) >= x0)]
-        out += [(t, (x0, x1)) for t in _merge_wrapped_lines(sorted(mine, key=lambda b: (round(b.bbox[1]), b.bbox[0])))]
+        out += [(t, (x0, x1)) for t in _ordered_paragraphs(mine, x1 - x0)]
     return out, len(tables), kept
 
 
-def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float) -> fitz.Rect:
-    """Grow the block's box to the right (to the edge of its half of the page or the next block beside it) and down (to the next block below)."""
+def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures: list = ()) -> fitz.Rect:
+    """Grow the block's box to the right (to the edge of its half of the page, the next block or a picture beside it) and down
+    (to the next block or picture below). A picture the text already sits on (a full-page illustration) is no obstacle."""
     x0, y0, x1, y1 = b.bbox
     hx0, hx1 = half
     beside = lambda o: o.bbox[1] < y1 and o.bbox[3] > y0
-    right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] + [hx1 - EDGE])
+    pic_beside = [p for p in pictures if p.y0 < y1 and p.y1 > y0 and p.x0 >= x1 - 1]
+    right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] +
+                [p.x0 - GAP for p in pic_beside] + [hx1 - EDGE])
     left = max([o.bbox[2] + GAP for o in others if o is not b and beside(o) and o.bbox[2] <= x0 + 1] + [hx0 + EDGE])
     if b.align == "center":                       # centred text grows on both sides
         cx = (x0 + x1) / 2
@@ -75,7 +78,8 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float) -> fitz.
         x0, x1 = max(hx0 + EDGE, x0 - 2), right
     # grow down until the next text below the *grown* width (so the region never runs into a block beside it lower down)
     below = lambda o: o.bbox[1] >= y1 - 1 and o.bbox[0] < x1 and o.bbox[2] > x0
-    bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] + [H - EDGE])
+    bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] +
+                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0] + [H - EDGE])
     return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
 
 
@@ -189,6 +193,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     info["blank"].append(no)
                     counts.append(0)
                 continue
+            pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
+                        if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
             # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
             blocks = []
             for t, half in placed:
@@ -196,7 +202,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 size = opts.body_pt * ratio
                 if ratio > 1:
                     size = min(size, max(opts.body_pt, HEADING_MAX_PT))
-                blocks.append(_Block(t, _grow(t, texts, half, H), size))
+                blocks.append(_Block(t, _grow(t, texts, half, H, pictures), size))
 
             # 1. In place: blocks keep their spot until the first one that doesn't fit its region (after shrinking a little)
             per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
