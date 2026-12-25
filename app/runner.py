@@ -8,6 +8,7 @@ from typing import Callable, Optional
 
 from zhuyin.document_extractor import ScannedPdfError
 from zhuyin.page_selection import PageSelectionError, parse_page_selection
+from zhuyin.layout import LayoutOptions
 from zhuyin.pipeline import convert_pdf
 
 
@@ -17,7 +18,7 @@ class ConvertError(Exception):
         self.code, self.message, self.status, self.details = code, message, status, details or {}
 
 
-def _child(conn, in_path: str, out_path: str, pages: Optional[str]) -> None:
+def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Optional[LayoutOptions] = None, mode: str = "keep") -> None:
     try:
         import fitz
         try:
@@ -37,7 +38,7 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str]) -> None:
         conn.send(("validated", {"total_pages": total, "selected": len(selected)}))
         if conn.recv() != "go":
             return
-        conn.send(("ok", convert_pdf(in_path, out_path, pages)))
+        conn.send(("ok", convert_pdf(in_path, out_path, pages, options, mode)))
     except PageSelectionError as e:
         conn.send(("error", e.code, str(e), e.details))
     except ScannedPdfError as e:
@@ -66,10 +67,11 @@ def _recv(parent, proc, deadline: float):
 
 
 def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,
-                   start_method: str, on_validated: Callable[[dict], None]) -> dict:
+                   start_method: str, on_validated: Callable[[dict], None], options: Optional[LayoutOptions] = None,
+                   mode: str = "keep") -> dict:
     ctx = mp.get_context(start_method)
     parent, child = ctx.Pipe()
-    proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages), daemon=True)
+    proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages, options, mode), daemon=True)
     proc.start()
     child.close()
     start = time.monotonic()

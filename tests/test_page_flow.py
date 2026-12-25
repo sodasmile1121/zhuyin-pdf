@@ -71,7 +71,7 @@ class EndToEndTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src, out = os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf")
             doc.save(src)
-            r = convert_pdf(src, out)
+            r = convert_pdf(src, out, mode="reflow")
             with fitz.open(out) as o:
                 last_y = [max(b[3] for b in p.get_text("blocks")) for p in o]
         self.assertEqual(r["output_pages"], len(last_y))

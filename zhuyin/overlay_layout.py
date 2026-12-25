@@ -1,0 +1,324 @@
+"""Keep-the-page layout ("保留原頁"): every output page shows the original page as the background with its text removed,
+and the text is written back with zhuyin where it used to be.
+
+Annotated text is much bigger than the original (zhuyin makes every character about 1.76 times as wide and lines taller),
+so each text block gets a region grown from its original box into the free space to its right and below it.
+When a block still doesn't fit, the rest continues on an extra page that shows the same background, in the same region.
+Text that the extractor doesn't understand (rotated text, arcs, bordered tables...) is left untouched on the background.
+"""
+import io
+from dataclasses import dataclass
+from typing import Callable, List
+
+import fitz
+from reportlab.lib import colors
+from reportlab.pdfgen import canvas
+
+from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _bordered_tables, _merge_char_blocks, _merge_wrapped_lines, _text_blocks)
+from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
+from zhuyin.page_selection import parse_page_selection
+from zhuyin.zhuyin_painter import REGULAR, register_fonts
+
+EDGE = 18.0           # keep text this far from the page edge (pt)
+GAP = 6.0             # between a grown region and the next block
+PAD = 4.0             # space kept around the written text inside its region
+BACKING_ALPHA = 0.82  # white backing, only where the text lands on a dark or busy part of the picture
+BUSY_DPI = 30         # resolution of the background sample used to decide that
+LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which the background counts as light
+CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
+SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
+
+
+@dataclass
+class _Block:
+    tb: TextBlock
+    region: fitz.Rect
+    size: float
+    lines: list = None
+
+
+def _page_blocks(page) -> list:
+    """Text blocks to rewrite, in reading order. On a landscape page with text on both halves (a spread) each half is
+    handled on its own, so a line in the left column is never joined with one in the right column.
+    Returns ([(block, (x0, x1) of its half)], number of bordered tables, number of other regions left as they are)."""
+    raw = _text_blocks(page)
+    tables = _bordered_tables(page)
+    inside = lambda t, r: r[0] <= (t.bbox[0] + t.bbox[2]) / 2 <= r[2] and r[1] <= (t.bbox[1] + t.bbox[3]) / 2 <= r[3]
+    texts, fallback = _merge_char_blocks([t for t in raw if not any(inside(t, r) for r in tables)])
+    kept = len(fallback) + sum(1 for t in texts if t.vertical or t.rotated)
+    texts = [t for t in texts if not (t.vertical or t.rotated)]     # vertical text stays as it is: written across, it would not fit its narrow column
+    W, H = page.rect.width, page.rect.height
+    mid = W / 2
+    cx = lambda t: (t.bbox[0] + t.bbox[2]) / 2
+    halves = [(0.0, W)]
+    if W > H and any(cx(t) < mid for t in texts) and any(cx(t) >= mid for t in texts):
+        halves = [(0.0, mid), (mid, W)]
+    out = []
+    for x0, x1 in halves:
+        mine = [t for t in texts if x0 <= cx(t) < x1 or (x1 == W and cx(t) >= x0)]
+        out += [(t, (x0, x1)) for t in _merge_wrapped_lines(sorted(mine, key=lambda b: (round(b.bbox[1]), b.bbox[0])))]
+    return out, len(tables), kept
+
+
+def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float) -> fitz.Rect:
+    """Grow the block's box to the right (to the edge of its half of the page or the next block beside it) and down (to the next block below)."""
+    x0, y0, x1, y1 = b.bbox
+    hx0, hx1 = half
+    beside = lambda o: o.bbox[1] < y1 and o.bbox[3] > y0
+    right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] + [hx1 - EDGE])
+    left = max([o.bbox[2] + GAP for o in others if o is not b and beside(o) and o.bbox[2] <= x0 + 1] + [hx0 + EDGE])
+    if b.align == "center":                       # centred text grows on both sides
+        cx = (x0 + x1) / 2
+        half = min(cx - left, right - cx)
+        x0, x1 = cx - half, cx + half
+    else:
+        x0, x1 = max(hx0 + EDGE, x0 - 2), right
+    # grow down until the next text below the *grown* width (so the region never runs into a block beside it lower down)
+    below = lambda o: o.bbox[1] >= y1 - 1 and o.bbox[0] < x1 and o.bbox[2] > x0
+    bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] + [H - EDGE])
+    return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
+
+
+def _chunks(ts, opts, text: str, size: float, region: fitz.Rect) -> list:
+    """Break the text into lines that fit the region's width, then into chunks that fit its height: [[(line, height), ...], ...]."""
+    lines = ts._break_lines(ts._tokens(text, size), region.width - 2 * PAD, size)
+    lh_ann = size * opts.line_height
+    lh_plain = lh_ann * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED
+    cap = max(region.height - 2 * PAD, lh_ann)
+    chunks, used = [[]], 0.0
+    for ln in lines:
+        h = lh_ann if any(t.kind == "han" for t in ln) else lh_plain
+        if used + h > cap and chunks[-1]:
+            chunks.append([])
+            used = 0.0
+        chunks[-1].append((ln, h))
+        used += h
+    return chunks
+
+
+def _free_bands(page, W: float, H: float) -> list:
+    """Vertical bands (y0, y1) of the page that no sizeable picture covers (pictures narrower than a quarter of the page don't count)."""
+    taken = sorted((max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in page.get_image_info())
+                   if r[2] - r[0] >= W * 0.25 and r[3] > r[1])
+    free, y = [], EDGE
+    for a, b in taken:
+        if a > y:
+            free.append((y, a - GAP))
+        y = max(y, b + GAP)
+    if y < H - EDGE:
+        free.append((y, H - EDGE))
+    return [(a, b) for a, b in free if b > a]
+
+
+def _needs_backing(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
+    """True when the background under rect (page coordinates) is dark or busy, judged on a small grey rendering."""
+    k = BUSY_DPI / 72.0
+    x0, x1 = max(0, int(rect.x0 * k)), min(sample.width, int(rect.x1 * k) + 1)
+    y0, y1 = max(0, int(rect.y0 * k)), min(sample.height, int(rect.y1 * k) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    buf, w = sample.samples, sample.width
+    vals = [buf[y * w + x] for y in range(y0, y1) for x in range(x0, x1)]
+    mean = sum(vals) / len(vals)
+    std = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+    return mean < LIGHT_MIN or std > CALM_MAX
+
+
+def _line_text(ln) -> str:
+    """The characters of the original text that a broken line holds (tokens keep the original characters)."""
+    return "".join(t.text for t in ln)
+
+
+def _background(doc: fitz.Document, n: int, blocks: List[TextBlock]) -> fitz.Document:
+    """The source page with the rewritten text removed (pictures and drawings kept)."""
+    bg = fitz.open()
+    bg.insert_pdf(doc, from_page=n, to_page=n)
+    p = bg[0]
+    for b in blocks:
+        p.add_redact_annot(fitz.Rect(b.bbox), fill=False)
+    p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+    return bg
+
+
+def _looks_blank(page) -> bool:
+    """True when the page shows (almost) nothing: checked on a tiny rendering, so vector drawings count as content too."""
+    pix = page.get_pixmap(dpi=12, colorspace=fitz.csGRAY, alpha=False)
+    dark = sum(1 for v in pix.samples if v < 235)
+    return dark <= max(1, len(pix.samples) // 200)
+
+
+def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
+                     options: LayoutOptions = None) -> dict:
+    """Returns counts (output pages per kept source page), selected, total_pages, first_text, tables, regions,
+    image_only (pages with pictures but no text, copied as they are) and blank (pages with neither, left out).
+    Raises ScannedPdfError when none of the selected pages has text."""
+    register_fonts()
+    opts = options or LayoutOptions()
+    ts = Typesetter(painter, annotate, opts)
+    out = fitz.open()
+    counts = []
+    info = {"tables": 0, "regions": 0, "image_only": [], "blank": [], "first_text": ""}
+    with fitz.open(path) as doc:
+        selected = parse_page_selection(pages, len(doc))
+        info.update(selected=selected, total_pages=len(doc))
+        all_sizes = []
+        per_page = {}
+        for no in selected:
+            blocks, n_tables, n_kept = _page_blocks(doc[no - 1])
+            per_page[no] = blocks
+            info["tables"] += n_tables
+            info["regions"] += n_kept
+            all_sizes += [b.size for b, _ in blocks for _ in range(max(1, len(b.text)))]
+            if blocks and not info["first_text"]:
+                info["first_text"] = blocks[0][0].text
+        if not all_sizes:
+            raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
+        body = sorted(all_sizes)[len(all_sizes) // 2]
+
+        for no in selected:
+            page = doc[no - 1]
+            W, H = page.rect.width, page.rect.height
+            placed = per_page[no]
+            texts = [t for t, _ in placed]
+            if not texts:                                # nothing to annotate: a picture is copied as it is, a blank page is left out
+                if not _looks_blank(page):
+                    out.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
+                    info["image_only"].append(no)
+                    counts.append(1)
+                else:
+                    info["blank"].append(no)
+                    counts.append(0)
+                continue
+            # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
+            blocks = []
+            for t, half in placed:
+                ratio = min(SIZE_RATIO_MAX, max(SIZE_RATIO_MIN, t.size / body))
+                size = opts.body_pt * ratio
+                if ratio > 1:
+                    size = min(size, max(opts.body_pt, HEADING_MAX_PT))
+                blocks.append(_Block(t, _grow(t, texts, half, H), size))
+
+            # 1. In place: blocks keep their spot until the first one that doesn't fit its region (after shrinking a little)
+            per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
+            rest = []                                        # text that continues in the flow, in reading order: (text, size, align)
+            flow_top = None
+            for i, b in enumerate(blocks):
+                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region)
+                if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
+                    for f in (0.95, 0.9, 0.85, 0.8, 0.75):
+                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region)
+                        if len(smaller) == 1:
+                            b.size, chunks = b.size * f, smaller
+                            break
+                per_out[0].append((b.region.x0, b.region.y0, b.region.width, chunks[0], b.size, b.tb.align, False))
+                if len(chunks) > 1:
+                    left_over = "".join(_line_text(ln) for ch in chunks[1:] for ln, _ in ch)
+                    rest = [(left_over, b.size, "left")] + [(o.tb.text, o.size, o.tb.align) for o in blocks[i + 1:]]
+                    flow_top = b.region.y0 + sum(h for _, h in chunks[0]) + 2 * PAD + GAP
+                    flow_x = b.region.x0
+                    break
+
+            # 2. Flow: the rest runs on in reading order in one column over the same background, in the vertical bands that no
+            #    picture occupies (first below the last text in place, then on extra pages). A page that is all picture (no band
+            #    tall enough) gets the text on top of the picture.
+            if rest:
+                # columns: the two halves of a spread, otherwise the whole width
+                spread = len({half for _, half in placed}) > 1
+                cols = [(EDGE, W / 2 - EDGE), (W / 2 + EDGE, W - EDGE)] if spread else [(EDGE, W - EDGE)]
+                bands_free = _free_bands(page, W, H)
+                min_band = 2.5 * opts.body_pt * opts.line_height
+                all_picture = sum(b - a for a, b in bands_free) < 0.4 * (H - 2 * EDGE)   # a page that is (nearly) all picture
+                page_bands = [(EDGE, H - EDGE)] if all_picture else [(a, b) for a, b in bands_free if b - a >= min_band] or [(EDGE, H - EDGE)]
+                more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in page_bands]
+                # first page: only what lies below the last text in place (in the column where the flow starts and the ones after it)
+                start_col = 1 if spread and flow_x >= W / 2 else 0
+                first_areas = []
+                for ci, (x0, x1) in enumerate(cols):
+                    if ci < start_col:
+                        continue
+                    for a, b in page_bands:
+                        top = max(a, flow_top) if ci == start_col else a
+                        if b - top >= min_band:
+                            first_areas.append((x0, x1, top, b))
+                areas = first_areas
+                if not areas:
+                    per_out.append([])
+                    areas = list(more_areas)
+                ai = 0
+                y = areas[0][2]
+
+                def next_area():
+                    nonlocal ai, areas, y
+                    ai += 1
+                    if ai >= len(areas):
+                        per_out.append([])
+                        areas, ai = list(more_areas), 0
+                    y = areas[ai][2]
+
+                for text, size, align in rest:
+                    cur, cur_top, done = [], y, 0
+                    toks = ts._tokens(text, size)
+                    x0, x1 = areas[ai][0], areas[ai][1]
+                    lines = ts._break_lines(toks, x1 - x0 - 2 * PAD, size)
+                    lh = size * opts.line_height
+                    for ln in lines:
+                        h = lh if any(t.kind == "han" for t in ln) else lh * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED
+                        if y + h + 2 * PAD > areas[ai][3]:
+                            if cur:
+                                per_out[-1].append((areas[ai][0], cur_top, areas[ai][1] - areas[ai][0], cur, size, align, True))
+                            next_area()
+                            cur, cur_top = [], y
+                        cur.append((ln, h))
+                        y += h
+                    if cur:
+                        per_out[-1].append((areas[ai][0], cur_top, areas[ai][1] - areas[ai][0], cur, size, align, True))
+                    y += 2 * PAD + GAP
+                if not per_out[-1]:
+                    per_out.pop()
+            n_out = len(per_out)
+
+            bg = _background(doc, no - 1, texts)
+            sample = bg[0].get_pixmap(dpi=BUSY_DPI, colorspace=fitz.csGRAY, alpha=False)
+            buf = io.BytesIO()
+            c = canvas.Canvas(buf, pagesize=(W, H))
+            for k in range(n_out):
+                for x0, y0, avail_w, lines, size, align, full in per_out[k]:
+                    if not lines:
+                        continue
+                    widths = [sum(t.width for t in ln) for ln, _ in lines]
+                    box_w = avail_w if full else max(widths) + 2 * PAD
+                    bx = x0 + (avail_w - box_w) / 2 if align == "center" else x0
+                    top = H - y0                     # reportlab: y grows upwards
+                    box_h = sum(h for _, h in lines) + 2 * PAD - size * 0.25
+                    # Backing only where the text lands on a dark or busy part of the background (author's choice 2026-12-25);
+                    # on a light, calm part (sky, wall, margin) the text sits straight on the page like the original text did
+                    if opts.backing and _needs_backing(sample, fitz.Rect(bx, y0, bx + box_w, y0 + box_h)):
+                        c.setFillColor(colors.white)
+                        c.setFillAlpha(BACKING_ALPHA)
+                        c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)
+                        c.setFillAlpha(1)
+                    yy = top - PAD
+                    for (ln, h), w in zip(lines, widths):
+                        x = bx + PAD + ((box_w - 2 * PAD - w) / 2 if align == "center" else 0)
+                        base = yy - size * 1.1
+                        for t in ln:
+                            c.setFont(REGULAR, size)
+                            c.setFillColor(colors.black)
+                            if t.kind == "han":
+                                c.drawString(x, base, t.text)
+                                painter.draw(c, x, base, size, t.zy)
+                            elif t.kind != "space":
+                                c.drawString(x, base, t.text)
+                            x += t.width
+                        yy -= h
+                c.showPage()
+            c.save()
+            overlay = fitz.open("pdf", buf.getvalue())
+            for k in range(n_out):
+                p = out.new_page(width=W, height=H)
+                p.show_pdf_page(p.rect, bg, 0)
+                p.show_pdf_page(p.rect, overlay, k)
+            counts.append(n_out)
+    out.save(out_path, garbage=3, deflate=True)
+    info["counts"] = counts
+    return info

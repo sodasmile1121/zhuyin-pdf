@@ -16,6 +16,9 @@ def extract_text_from_pdf(file_path: str) -> List[str]:
 
 # Keep Chinese full-width punctuation as is; don't let NFKC turn it half-width
 KEEP_FULLWIDTH = set("，。、；：？！（）「」『』《》〈〉【】〔〕～…—‧·﹏")
+# Also kept as they are (NFKC would break them): the ideographic space and full-width low line that make the blanks of a worksheet
+# (「（　　　）」, 「＿＿＿」), circled numbers, vulgar fractions and ℃
+KEEP_FULLWIDTH |= set("\u3000＿℃½⅓⅔¼¾⅛") | {chr(c) for c in range(0x2460, 0x2474)}
 
 
 def clean_text(text: str) -> str:
@@ -30,4 +33,4 @@ def clean_text(text: str) -> str:
         return ' ' if (before.isascii() and before.isalnum() and after.isascii() and after.isalnum()) else ''
 
     text_ = text
-    return re.sub(r'\s+', _space, text)
+    return re.sub(r'[^\S\u3000]+', _space, text)        # ideographic spaces are content (blanks), not layout
