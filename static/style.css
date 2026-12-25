@@ -97,7 +97,7 @@ input[type=text].bad { border-color: var(--red); }
 .btn:focus-visible { outline: 3px solid rgba(62, 107, 85, .35); outline-offset: 2px; }
 .btn:disabled { background: #b9c8bf; cursor: not-allowed; pointer-events: none; }
 .go-wrap { position: relative; }
-.check-sm { margin-top: -6px; font-size: .92rem; }
+.check-sm { font-size: .92rem; }
 .check-sm .check-box { width: 20px; height: 20px; margin-top: 1px; }
 #backing-row[hidden] { display: none; }
 .go-wrap:has(.btn:disabled) { cursor: not-allowed; }

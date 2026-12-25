@@ -300,7 +300,7 @@ syncMode();
 $("pv-page").addEventListener("input", () => pvSchedule(450));
 $("pv-prev").addEventListener("click", () => { $("pv-page").value = Math.max(1, (Number($("pv-page").value) || pv.page) - 1); pvSchedule(0); });
 $("pv-next").addEventListener("click", () => { $("pv-page").value = Math.min(pv.total || 9999, (Number($("pv-page").value) || pv.page) + 1); pvSchedule(0); });
-$("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); showOptMsg(""); pvSchedule(0); });
+$("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); $("backing").checked = true; showOptMsg(""); pvSchedule(0); });
 
 async function convert() {
   if (!chosen) return;
