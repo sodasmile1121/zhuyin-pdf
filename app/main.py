@@ -26,6 +26,7 @@ import fitz
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 
 from app.config import Settings
 from app.limits import FirestoreLimiter, InMemoryLimiter, RateLimited
@@ -66,6 +67,32 @@ THUMB_DPI = 90
 PREVIEW_DPI = 110
 PREVIEW_PAGE_TTL = 600                           # a page sent for preview is kept in memory this long (seconds), so new numbers need no new upload
 PREVIEW_PAGE_CACHE_BYTES = 200 * 1024 * 1024     # at most this much in all; the oldest pages go first (author's decision 2026-12-25)
+
+
+CSP = ("default-src 'self'; script-src 'self' https://cloud.umami.is; connect-src 'self' https://cloud.umami.is "
+       "https://gateway.umami.is; img-src 'self' data: blob:; style-src 'self'; frame-ancestors 'none'")
+
+
+class SecurityHeaders:
+    """Adds the security headers to every answer. A plain ASGI middleware, not @app.middleware("http"): that kind hides the
+    client's disconnect from the endpoint, and a preview nobody waits for any more must be stopped."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.setdefault("X-Content-Type-Options", "nosniff")
+                headers.setdefault("Referrer-Policy", "no-referrer")
+                headers.setdefault("Content-Security-Policy", CSP)
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 class PageCache:
@@ -178,16 +205,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     app = FastAPI(title="注音 PDF", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' https://cloud.umami.is; connect-src 'self' https://cloud.umami.is "
-            "https://gateway.umami.is; img-src 'self' data: blob:; style-src 'self'; frame-ancestors 'none'")
-        return response
+    app.add_middleware(SecurityHeaders)
 
     @app.get("/healthz")
     async def healthz():
@@ -427,16 +445,32 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             with open(in_path, "wb") as f:
                 f.write(cached)
             keep = {"X-Page-Id": page}
+            # A preview nobody waits for any more (the page moved on to other numbers or another page) must not hold the
+            # conversion slot: give up waiting for it, and stop the work, as soon as the page goes away
+            waited = time.monotonic()
+            while True:
+                try:
+                    await asyncio.wait_for(slots.acquire(), timeout=0.25)
+                    break
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        return Response(status_code=499)
+                    if time.monotonic() - waited > cfg.busy_wait_sec:
+                        return _error("busy", "目前使用的人比較多，請過一分鐘再試一次", 503)
+            cancel = threading.Event()
             try:
-                await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
-            except asyncio.TimeoutError:
-                return _error("busy", "目前使用的人比較多，請過一分鐘再試一次", 503)
-            try:
-                await asyncio.to_thread(
+                work = asyncio.ensure_future(asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=lambda info: None,
-                    options=layout_opts, mode=mode)
+                    options=layout_opts, mode=mode, cancel=cancel))
+                while not work.done():
+                    await asyncio.wait({work}, timeout=0.25)
+                    if not work.done() and await request.is_disconnected():
+                        cancel.set()
+                await work
             except ConvertError as e:
+                if e.code == "cancelled":
+                    return Response(status_code=499)
                 if e.code != "scanned_pdf":
                     return _error(e.code, e.message, e.status, e.details)
                 # A page that is only a picture: in a real conversion it is copied into the output as it is, so show it as it is

@@ -68,10 +68,15 @@ _STATUS = {"corrupt_pdf": 400, "encrypted": 400, "restricted": 400, "page_select
            "scanned_pdf": 422, "server_error": 500}
 
 
-def _recv(parent, proc, deadline: float):
-    remaining = deadline - time.monotonic()
-    if remaining <= 0 or not parent.poll(remaining):
-        raise ConvertError("timeout", "這份檔案處理太久了，請試著只轉換部分頁面", 504)
+def _recv(parent, proc, deadline: float, cancel=None):
+    while True:                                       # wait in short steps, so a cancelled request stops the work at once
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ConvertError("timeout", "這份檔案處理太久了，請試著只轉換部分頁面", 504)
+        if cancel is not None and cancel.is_set():
+            raise ConvertError("cancelled", "已取消", 499)
+        if parent.poll(min(remaining, 0.2)):
+            break
     try:
         msg = parent.recv()
     except EOFError:                                  # The child exited unexpectedly (e.g. killed by the OS)
@@ -83,7 +88,8 @@ def _recv(parent, proc, deadline: float):
 
 def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,
                    start_method: str, on_validated: Callable[[dict], None], options: Optional[LayoutOptions] = None,
-                   mode: str = "keep", on_progress: Optional[Callable[[str, int, int], None]] = None) -> dict:
+                   mode: str = "keep", on_progress: Optional[Callable[[str, int, int], None]] = None, cancel=None) -> dict:
+    """cancel: a threading.Event; once set (the page that asked went away) the child is stopped and ConvertError("cancelled") raised."""
     ctx = mp.get_context(start_method)
     parent, child = ctx.Pipe()
     proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages, options, mode), daemon=True)
@@ -91,11 +97,11 @@ def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout
     child.close()
     start = time.monotonic()
     try:
-        msg = _recv(parent, proc, start + validate_timeout)
+        msg = _recv(parent, proc, start + validate_timeout, cancel)
         on_validated(msg[1])                          # e.g. spend daily quota; raises if over the limit
         parent.send("go")
         while True:
-            msg = _recv(parent, proc, start + timeout)
+            msg = _recv(parent, proc, start + timeout, cancel)
             if msg[0] != "progress":
                 return msg[1]
             if on_progress:
