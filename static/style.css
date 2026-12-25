@@ -87,7 +87,10 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
   .a-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .a-preview .pv-title { display: none; }                       /* the right page is obviously the preview */
   .a-preview .pv-frame { flex: 1; }
-  .a-preview .pv-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: none; box-shadow: none; }
+  /* picture above, note under it (never on top of it): the picture takes the room the note leaves */
+  .a-preview .pv-stage { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; }
+  .a-preview .pv-img { flex: 1 1 0; height: 0; min-height: 0; width: 100%; object-fit: contain; background: none; box-shadow: none; }
+  .a-preview .pv-note { flex: none; }
   .a-settings { flex: none; gap: 16px; }
   .a-settings .modes { height: 46px; }
   .a-nums { height: 68px; align-content: end; }

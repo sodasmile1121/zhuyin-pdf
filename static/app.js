@@ -183,6 +183,21 @@ function loadPdfLib() {
   });
 }
 
+/* pdf-lib cannot read an encrypted PDF. Most such files open without a password: the publisher only forbade editing or copying.
+   Say which it is, from the permission flags (/P) of the encryption dictionary: bit 4 = may modify, bit 5 = may copy. */
+const PASSWORD_MSG = "這份 PDF 有密碼保護，請先解除密碼再上傳";
+const RESTRICTED_MSG = "這份 PDF 的出版者設定了禁止修改或複製，所以沒辦法加注音";
+async function encryptedMessage(bytes) {
+  try {
+    const d = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const enc = d.context.lookup(d.context.trailerInfo.Encrypt);
+    const p = enc && enc.get(window.PDFLib.PDFName.of("P"));
+    const perm = p && typeof p.asNumber === "function" ? p.asNumber() : -1;
+    if (!(perm & 8) || !(perm & 16)) return RESTRICTED_MSG;
+  } catch (e) { /* can't tell */ }
+  return PASSWORD_MSG;
+}
+
 async function slicePages(file, spec) {
   await loadPdfLib();
   const { PDFDocument } = window.PDFLib;
@@ -190,7 +205,7 @@ async function slicePages(file, spec) {
   try {
     src = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()));
   } catch (e) {
-    if (/encrypt/i.test(String(e && e.message))) throw { message: "這份 PDF 有密碼保護，請先解除密碼再上傳" };
+    if (/encrypt/i.test(String(e && e.message))) throw { message: await encryptedMessage(new Uint8Array(await file.arrayBuffer())) };
     throw { message: "這個檔案在瀏覽器裡打不開，沒辦法先切出頁面，可能不是 PDF 或已經損壞" };
   }
   const total = src.getPageCount();
@@ -230,7 +245,8 @@ function readOptions() {
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
 // sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
-const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, url: null, seq: 0 };
+const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), prectl: null, preKey: "" };
+const PV_CACHE_MAX = 60;
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
@@ -259,7 +275,14 @@ function pvOnSelection() {
   }
   pvNav();
 }
+function pvForget() {          // drop the remembered pictures (another file, or the oldest ones when there are many)
+  if (pv.prectl) pv.prectl.abort();
+  pv.cache.forEach((pr) => pr.then((e) => e.url && URL.revokeObjectURL(e.url), () => {}));
+  pv.cache.clear();
+  pv.nOf.clear();
+}
 function pvReset() {           // a new file was chosen
+  pvForget();
   pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.sub = 1; pv.subTotal = 1; pv.shown = false;
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
@@ -286,7 +309,7 @@ async function pvLoad() {      // load the chosen PDF once in the browser (pdf-l
     try {
       doc = await window.PDFLib.PDFDocument.load(new Uint8Array(await f.arrayBuffer()));
     } catch (e) {
-      throw { message: /encrypt/i.test(String(e && e.message)) ? "這份 PDF 有密碼保護，請先解除密碼再上傳" : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
+      throw { message: /encrypt/i.test(String(e && e.message)) ? await encryptedMessage(new Uint8Array(await f.arrayBuffer())) : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
     }
     let count = 0;
     try { count = doc.getPageCount(); } catch (e) { count = 0; }      // a damaged file can load as an empty shell
@@ -297,6 +320,47 @@ async function pvLoad() {      // load the chosen PDF once in the browser (pdf-l
     return doc;
   })();
   try { return await pv.loading; } finally { if (pv.loadingFor === f) pv.loading = null; }
+}
+
+/* One preview picture: cut the source page out in the browser, send it, get the JPEG back. Pictures are remembered by page, output
+   page and settings, so going back to a page is instant, and the next page is fetched quietly while the user looks at this one
+   (picture books have big pages: each one can take seconds to upload). */
+function pvKey(page, sub, query) { return `${page}|${sub}|${query}`; }
+function pvFetch(doc, page, sub, query, signal) {
+  const key = pvKey(page, sub, query);
+  if (pv.cache.has(key)) return pv.cache.get(key);
+  const pr = (async () => {
+    const one = await window.PDFLib.PDFDocument.create();
+    (await one.copyPages(doc, [page - 1])).forEach((p) => one.addPage(p));
+    const body = new Blob([await one.save()], { type: "application/pdf" });
+    const resp = await fetch(`/api/preview?pages=1&out=${sub}` + (query ? "&" + query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal });
+    if (!resp.ok) {
+      let msg = "預覽失敗了，請稍後再試";
+      try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }
+      if (resp.status === 429 || resp.status >= 500) throw { message: msg };      // busy or too many: not remembered, try again later
+      return { error: msg };
+    }
+    const n = Number(resp.headers.get("X-Output-Pages")) || 1;
+    const got = Number(resp.headers.get("X-Output-Page")) || 1;          // the server clamps a request past the last page
+    const entry = { url: URL.createObjectURL(await resp.blob()), n, sub: got, imageOnly: !!resp.headers.get("X-Image-Only") };
+    pv.nOf.set(`${page}|${query}`, n);                                   // how many output pages this page makes, at these settings
+    if (got !== sub && !pv.cache.has(pvKey(page, got, query))) pv.cache.set(pvKey(page, got, query), Promise.resolve(entry));
+    return entry;
+  })();
+  pr.catch(() => { if (pv.cache.get(key) === pr) pv.cache.delete(key); });   // a failed or cancelled fetch is not remembered
+  pv.cache.set(key, pr);
+  while (pv.cache.size > PV_CACHE_MAX) {                                     // the oldest pictures go first
+    const [k, old] = pv.cache.entries().next().value;
+    pv.cache.delete(k);
+    old.then((e) => { if (e.url && e.url !== $("pv-img").src) URL.revokeObjectURL(e.url); }, () => {});
+  }
+  return pr;
+}
+function pvNextKey(page, sub, n) {   // what "next" will show: the next output page of this page, or the next (chosen) source page
+  if (sub < n) return [page, sub + 1];
+  const sel = pvSelected();
+  const next = sel ? sel.find((p) => p > page) : page + 1;
+  return next && next <= pv.total ? [next, 1] : null;
 }
 
 async function pvRender() {
@@ -315,34 +379,34 @@ async function pvRender() {
     if (!(want >= 1)) { pvNote("頁碼要從 1 開始", true); return; }
     if (want > pv.total) { pvNote(`這份 PDF 只有 ${pv.total} 頁`, true); return; }
     pv.page = want; pvNav();
-    const one = await window.PDFLib.PDFDocument.create();
-    (await one.copyPages(doc, [want - 1])).forEach((p) => one.addPage(p));
-    const body = new Blob([await one.save()], { type: "application/pdf" });
+    const known = pv.nOf.get(`${want}|${o.query}`);                     // "previous" asks for the last output page: name it when known
+    if (known && pv.sub > known) pv.sub = known;
+    const key = pvKey(want, pv.sub, o.query);
+    if (pv.prectl && pv.preKey !== key && !pv.cache.has(key)) { pv.prectl.abort(); pv.prectl = null; }   // the user went elsewhere: stop the quiet fetch
+    const e = await pvFetch(doc, want, pv.sub, o.query, ctl.signal);
     if (my !== pv.seq) return;
-    const resp = await fetch(`/api/preview?pages=1&out=${pv.sub}` + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
-    if (my !== pv.seq) return;
-    if (!resp.ok) {
-      let msg = "預覽失敗了，請稍後再試";
-      try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }
+    if (e.error) {
       $("pv-img").hidden = true;
       pv.sub = 1; pv.subTotal = 1; pvNav();
-      pvNote(msg, true);
+      pvNote(e.error, true);
       return;
     }
-    const n = Number(resp.headers.get("X-Output-Pages")) || 1;
-    pv.subTotal = n;
-    pv.sub = Number(resp.headers.get("X-Output-Page")) || 1;          // the server clamps a request past the last page
+    pv.subTotal = e.n;
+    pv.sub = e.sub;
     pvNav();
-    const url = URL.createObjectURL(await resp.blob());
-    if (my !== pv.seq) { URL.revokeObjectURL(url); return; }
-    if (pv.url) URL.revokeObjectURL(pv.url);
-    pv.url = url;
-    $("pv-img").src = url; $("pv-img").hidden = false;
+    $("pv-img").src = e.url; $("pv-img").hidden = false;
     pv.shown = true;
     const sel = pvSelected();
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
-      : resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
-      : n > 1 ? `這一頁排成了 ${n} 頁，這是第 ${pv.sub} 頁` : "");
+      : e.imageOnly ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
+      : e.n > 1 ? `這一頁排成了 ${e.n} 頁，這是第 ${pv.sub} 頁` : "");
+    const nx = pvNextKey(want, pv.sub, e.n);                    // fetch what "next" will show while the user looks at this page
+    if (nx && !pv.cache.has(pvKey(nx[0], nx[1], o.query))) {
+      if (pv.prectl) pv.prectl.abort();
+      pv.prectl = new AbortController();
+      pv.preKey = pvKey(nx[0], nx[1], o.query);
+      pvFetch(doc, nx[0], nx[1], o.query, pv.prectl.signal).catch(() => {});
+    }
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
