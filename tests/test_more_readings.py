@@ -81,3 +81,23 @@ class YiHuierTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FoundInTestPdfsTest(unittest.TestCase):
+    """Approved by the author 2026-12-25 after they showed up in the desktop test PDFs."""
+
+    def test_ji_is_second_tone_and_bu_follows_it(self):
+        self.assertEqual(reading_of("再也不寂寞了", "寂"), "ㄐㄧˊ")
+        self.assertEqual(reading_of("再也不寂寞了", "不"), "ㄅㄨˋ")          # 寂 is tone 2 in Taiwan, so 不 keeps tone 4
+        self.assertEqual(reading_of("夜晚好寂靜", "寂"), "ㄐㄧˊ")
+        self.assertEqual(reading_of("一夕之間", "一"), "ㄧˊ")               # 夕 is ㄒㄧˋ (tone 4) in Taiwan
+
+    def test_liu_de(self):
+        for text in ("河水流得好快", "眼淚流得滿臉都是"):
+            self.assertEqual(reading_of(text, "得"), "ㄉㄜ˙", text)
+
+    def test_zhong_after_modal_is_the_verb(self):
+        for text in ("自己種的蔬菜", "可以種更多植物", "我們一起種吧", "我想種一棵樹", "我要去種田"):
+            self.assertEqual(reading_of(text, "種"), "ㄓㄨㄥˋ", text)
+        for text in ("我要種子", "這種花很香", "各種顏色", "你喜歡哪一種", "可以種類很多"):
+            self.assertEqual(reading_of(text, "種"), "ㄓㄨㄥˇ", text)

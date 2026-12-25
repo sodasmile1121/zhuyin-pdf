@@ -3,6 +3,8 @@
 Reading format follows pypinyin: the neutral tone is written after the symbols (ㄅㄨ˙, ㄧ˙).
 The tone of the following character is always its base tone (for a neutral-tone character, its first non-neutral reading).
 """
+import json
+import os
 from typing import List, Optional
 from pypinyin import pinyin, Style
 
@@ -14,6 +16,18 @@ DIGITS = set("零〇二三四五六七八九")                                  
 MEASURE_WORDS = set("個天年次件條本張隻位片塊顆杯份句步口頁面場回遍趟點些群堆批對雙盞根枝支朵棵株座棟艘輛架部冊篇首幅匹瓶碗盤桶盒箱層級項則粒滴")
 
 _base_tone_cache = {}
+
+
+def _taiwan_char_readings() -> dict:
+    """Single characters the Taiwan readings table always reads differently from pypinyin (寂 ㄐㄧˊ, 夕 ㄒㄧˋ ...): their base tone is the Taiwan one,
+    so 不寂寞 gives ㄅㄨˋ (寂 is tone 2 in Taiwan, tone 4 on the mainland)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "taiwan_readings.json")
+    with open(path, encoding="utf-8") as f:
+        rules = json.load(f).get("word_rules", [])
+    return {r["word"]: r["zy"] for r in rules if len(r["word"]) == 1 and not r.get("only_when")}
+
+
+_TAIWAN_CHAR = _taiwan_char_readings()
 
 
 def _tone_of(zy: str) -> int:
@@ -31,6 +45,8 @@ def base_tone(ch: str) -> Optional[int]:
         t = 1
     elif ch == "不":
         t = 4
+    elif ch in _TAIWAN_CHAR:
+        t = _tone_of(_TAIWAN_CHAR[ch])
     else:
         for zy in (pinyin(ch, style=Style.BOPOMOFO, heteronym=True, errors="ignore") or [[]])[0]:
             if _tone_of(zy) != 5:
