@@ -81,7 +81,7 @@ The app refuses to start in production unless the safety settings below are pres
 gcloud run deploy zhuyin-pdf --source . --region $REGION --service-account $SA_EMAIL \
   --allow-unauthenticated --min-instances 0 --max-instances 3 \
   --memory 2Gi --cpu 2 --concurrency 4 --timeout 120 \
-  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=50,ZHUYIN_DAILY_LIMIT_GLOBAL=300 \
+  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=50,ZHUYIN_DAILY_LIMIT_GLOBAL=600 \
   --set-secrets ZHUYIN_IP_SECRET=zhuyin-ip-secret:latest,ZHUYIN_PURGE_TOKEN=zhuyin-purge-token:latest
 ```
 
