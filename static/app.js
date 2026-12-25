@@ -255,8 +255,7 @@ function pvReset() {           // a new file was chosen
   pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
   pvNav();
   if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
-  if (chosen && !$("opts").open && !pv.userClosed) $("opts").open = true;   // show what the result will look like right away (the toggle event starts the preview)
-  else if (chosen && $("opts").open) pvSchedule(0);
+  if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
 }
 function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
 
@@ -285,7 +284,7 @@ async function pvLoad() {      // load the chosen PDF once in the browser (pdf-l
 }
 
 async function pvRender() {
-  if (!chosen || !$("opts").open) return;
+  if (!chosen) return;
   const o = readOptions();
   showOptMsg(o.ok ? "" : o.msg);
   if (!o.ok) return;
@@ -334,9 +333,6 @@ async function pvRender() {
     pvNote((err && err.message) || "預覽失敗了，請稍後再試", true);
   }
 }
-$("opts").addEventListener("toggle", () => { if ($("opts").open) pvSchedule(0); });
-// a user who closes the preview keeps it closed for the next file too
-$("opts").querySelector("summary").addEventListener("click", () => { pv.userClosed = $("opts").open; });
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
 function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
@@ -365,7 +361,7 @@ async function convert() {
   if (!chosen) return;
   resetMessages();
   const lay = readOptions();
-  if (!lay.ok) { $("opts").open = true; showOptMsg(lay.msg); return; }
+  if (!lay.ok) { showOptMsg(lay.msg); return; }
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
