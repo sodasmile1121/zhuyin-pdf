@@ -216,11 +216,12 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 /* Result: one line, the download button, the polyphone reminder right under it (no box, no thumbnail: the preview shows the result) */
 .result { display: grid; gap: 8px; text-align: center; }
 .result-text { font-weight: 700; color: var(--green-dark); font-size: 1.05rem; }
-.result-note { white-space: pre-line; justify-self: center; width: fit-content; max-width: 100%; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 8px; }
+.result-note { font-size: .85rem; color: #6d530c; }       /* notes are plain text, like the reminder (no box) */
+.note-line { display: block; }
 .result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
-.btn.btn-download { background: #b4531c; }                     /* warm, so it can't be mistaken for the green convert button */
-.btn.btn-download:hover { background: #95420f; }
-.btn.btn-download:focus-visible { outline-color: rgba(180, 83, 28, .4); }
+.btn.btn-download { background: #4f6d86; }                     /* slate blue: clearly not the green convert button, but calm */
+.btn.btn-download:hover { background: #3f5a70; }
+.btn.btn-download:focus-visible { outline-color: rgba(79, 109, 134, .4); }
 @media (min-width: 561px) { .result-warn { white-space: nowrap; } }
 
 /* Footer */

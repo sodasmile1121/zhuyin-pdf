@@ -150,7 +150,9 @@ function showResult(body) {
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
   if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
   if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音\n其餘頁面已加好`);
-  $("result-note").textContent = notes.join("；");
+  const box = $("result-note");                           // one note per line, each broken only between clauses
+  box.textContent = "";
+  notes.flatMap((t) => t.split("\n")).forEach((t) => { const line = document.createElement("span"); line.className = "note-line"; setText(line, t); box.appendChild(line); });
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
   track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
