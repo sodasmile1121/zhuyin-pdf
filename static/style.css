@@ -37,6 +37,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .drop.has-file { border-style: solid; background: var(--green-soft); }
 .drop-main { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
 .drop-sub { color: var(--muted); font-size: .85rem; }
+.drop-sub.warn { color: var(--red); font-weight: 600; font-size: .92rem; }      /* a file over the size limit: the user must pick pages */
 
 /* Checkbox and page numbers */
 .check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; user-select: none; }
