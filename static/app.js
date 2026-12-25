@@ -252,7 +252,8 @@ function pvReset() {           // a new file was chosen
   pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.sub = 1; pv.subTotal = 1; pv.shown = false;
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
-  pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
+  pvNote(chosen ? "" : "選好 PDF 後，這裡會顯示轉換後的樣子");
+  $("pv-pane").classList.toggle("idle", !chosen);       // no file yet: no page arrows or backing switch to play with
   pvNav();
   if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
   if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
