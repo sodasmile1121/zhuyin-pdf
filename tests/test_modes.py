@@ -217,3 +217,25 @@ def test_a_page_of_tables_is_not_reported_as_a_picture(tmp_path):
     assert r["notes"]["image_only_pages"] == []
     assert r["notes"]["tables_kept_as_image"] == 1
     assert r["output_pages"] == 2
+
+
+def test_drop_cap_and_columns_under_a_title():
+    """A magazine page: a title and byline above the left column only, then two columns whose first paragraph starts with a
+    drop cap (繪 | 本發源於...). The columns are still found (left read first) and the drop cap rejoins its paragraph."""
+    from zhuyin.document_extractor import TextBlock, _ordered_paragraphs
+
+    def tb(x0, y0, x1, y1, text, size=10.0):
+        return TextBlock(text=text, bbox=(x0, y0, x1, y1), size=size)
+
+    blocks = [tb(72, 469, 363, 490, "親子共讀享受親密時光", 24), tb(73, 499, 134, 510, "◎圖/文鄭惠雯", 8),
+              tb(70, 661, 101, 689, "繪", 29), tb(101, 661, 270, 671, "本發源於十九世紀的英國。當時有"),
+              tb(101, 678, 270, 688, "一位優秀的雕刻師父與另一位印刷"), tb(70, 696, 270, 706, "師父，為試驗高超的彩色印刷技術，因而"),
+              tb(70, 713, 270, 723, "物色三位插畫家共同創作圖文結合的新作"),
+              tb(299, 661, 499, 671, "物，並且在推出後受到歡迎，蔚為風潮。"), tb(299, 678, 499, 688, "著名的凱迪克便是三個插畫家之一，其為"),
+              tb(299, 696, 499, 706, "繪本奠立典範，並且成為最具影響力的繪")]
+    out = _ordered_paragraphs(blocks, 612)
+    texts = [b.text for b in out]
+    assert texts[0] == "親子共讀享受親密時光"
+    body = "".join(texts[2:])
+    assert body.startswith("繪本發源於十九世紀的英國。當時有一位優秀的雕刻師父")
+    assert body.index("物色三位插畫家") < body.index("物，並且在推出後")      # the left column is read first

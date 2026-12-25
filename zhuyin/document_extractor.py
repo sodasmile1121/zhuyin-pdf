@@ -276,6 +276,25 @@ def _merge_wrapped_lines(blocks: List[TextBlock]) -> List[TextBlock]:
     return merged
 
 
+def _absorb_drop_caps(blocks: List[TextBlock]) -> List[TextBlock]:
+    """A drop cap (a paragraph's first character set large, with the first lines beside it: 繪 | 本發源於...) is its own block
+    in the PDF. Put it back at the start of the line beside it, at that line's size, so it reads as part of the paragraph
+    instead of a one-character heading written over its neighbours."""
+    out = list(blocks)
+    for cap in [b for b in blocks if len(b.text.strip()) == 1 and not b.vertical and not b.rotated]:
+        h = cap.bbox[3] - cap.bbox[1]
+        beside = [t for t in out if t is not cap and len(t.text.strip()) > 1 and t.size * DROP_CAP_RATIO <= cap.size
+                  and cap.bbox[2] - 2 <= t.bbox[0] <= cap.bbox[2] + 0.6 * h and abs(t.bbox[1] - cap.bbox[1]) < 0.4 * h]
+        if not beside:
+            continue
+        t = min(beside, key=lambda t: t.bbox[0])
+        t.text = cap.text.strip() + t.text
+        t.bbox = (min(cap.bbox[0], t.bbox[0]), t.bbox[1], t.bbox[2], t.bbox[3])     # the line's own height: it still joins the lines under it
+        out.remove(cap)
+    return out
+
+
+DROP_CAP_RATIO = 1.8          # a drop cap is at least this many times the size of the text beside it
 COLUMN_MIN_LINES = 3          # a column needs at least this many blocks on each side of the gutter
 COLUMN_MIN_WIDTH = 0.3        # ... and lines at least this wide (fraction of the region), so label / blank rows are not taken for columns
 
@@ -285,19 +304,25 @@ def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock
     first), with anything spanning both (a title) before or after them; otherwise top to bottom, left to right.
     Without this, lines at the same height in two columns were interleaved and joined into one paragraph."""
     by_pos = lambda bs: sorted(bs, key=lambda b: (round(b.bbox[1]), b.bbox[0]))
+    blocks = _absorb_drop_caps(blocks)
     best = None
     for c in blocks:                                    # candidate gutters: just right of each block
         g = c.bbox[2] + 0.5
         left = [b for b in blocks if b.bbox[2] <= g]
         right = [b for b in blocks if b.bbox[0] >= g]
-        if len(left) < COLUMN_MIN_LINES or len(right) < COLUMN_MIN_LINES:
-            continue
-        med = lambda bs: sorted(b.bbox[2] - b.bbox[0] for b in bs)[len(bs) // 2]
-        if med(left) < COLUMN_MIN_WIDTH * width or med(right) < COLUMN_MIN_WIDTH * width:
+        if not left or not right:
             continue
         top = max(min(b.bbox[1] for b in left), min(b.bbox[1] for b in right))
         bottom = min(max(b.bbox[3] for b in left), max(b.bbox[3] for b in right))
         if bottom <= top:                               # the two sides must sit next to each other
+            continue
+        # a title or byline above where the other side starts is not column text (a column may run on below the other one)
+        left = [b for b in left if b.bbox[3] > top]
+        right = [b for b in right if b.bbox[3] > top]
+        if len(left) < COLUMN_MIN_LINES or len(right) < COLUMN_MIN_LINES:
+            continue
+        med = lambda bs: sorted(b.bbox[2] - b.bbox[0] for b in bs)[len(bs) // 2]
+        if med(left) < COLUMN_MIN_WIDTH * width or med(right) < COLUMN_MIN_WIDTH * width:
             continue
         gap = min(b.bbox[0] for b in right) - max(b.bbox[2] for b in left)
         if best is None or gap > best[0]:
