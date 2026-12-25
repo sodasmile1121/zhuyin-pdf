@@ -53,11 +53,15 @@ def apply_le_liao(page: str, chars_zy: List[str]) -> None:
 # ---- 種 as a verb (to plant) is ㄓㄨㄥˋ; as a noun / measure word (種類, 一種, 這種, 各種, 種子) it is ㄓㄨㄥˇ ----
 ZHONG_OBJECTS = ("樹", "花", "菜", "田", "地", "稻", "瓜", "豆", "草", "果", "玉米", "蔬", "麥", "藥", "菇", "芽", "苗", "秧", "蓮", "竹", "蔥", "薑", "蒜", "番茄", "馬鈴薯", "水果", "作物")
 ZHONG_AFTER = set("著了過下在出起滿進")
+# 種 right after these is the verb "to plant" (可以種, 自己種的, 一起種); not when 子 類 族 樣 follows (要種子 is the noun "seeds")
+ZHONG_VERB_BEFORE = ("可以", "會", "要", "想", "能", "自己", "一起", "親手", "去", "來", "再", "愛", "喜歡", "打算", "準備", "開始", "幫忙")
+ZHONG_NOT_VERB_NEXT = set("子類族樣")
 ZHONG_NOUN_BEFORE = set("這那哪各每某多幾同異別一二兩三四五六七八九十百千萬")      # 這種, 各種, 一種, 多種 ... are the noun / measure word
 
 
 def apply_zhong_verb(page: str, chars_zy: List[str]) -> None:
-    """種 followed by 著 了 過 下 在 出 起 滿 進 or by something planted (樹 花 菜 田 ...) is the verb ㄓㄨㄥˋ; so is 播種.
+    """種 followed by 著 了 過 下 在 出 起 滿 進 or by something planted (樹 花 菜 田 ...) is the verb ㄓㄨㄥˋ; so is 播種,
+    and so is 種 right after 可以 會 要 想 能 自己 一起 ... (可以種更多, 自己種的菜) unless 子 類 族 樣 follows.
     Skipped after a determiner or numeral (這種花, 各種顏色, 一種), where 種 is the noun."""
     for i, c in enumerate(page):
         if c != "種" or chars_zy[i] != "ㄓㄨㄥˇ":
@@ -66,7 +70,8 @@ def apply_zhong_verb(page: str, chars_zy: List[str]) -> None:
         if prev in ZHONG_NOUN_BEFORE:
             continue
         nxt, rest = page[i + 1:i + 2], page[i + 1:]
-        if nxt in ZHONG_AFTER or rest.startswith(ZHONG_OBJECTS) or (prev == "播" and nxt != "子"):
+        after_modal = page[:i].endswith(ZHONG_VERB_BEFORE) and nxt not in ZHONG_NOT_VERB_NEXT
+        if nxt in ZHONG_AFTER or rest.startswith(ZHONG_OBJECTS) or (prev == "播" and nxt != "子") or after_modal:
             chars_zy[i] = "ㄓㄨㄥˋ"
 
 
