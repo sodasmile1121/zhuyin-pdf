@@ -27,6 +27,7 @@ BUSY_DPI = 30         # resolution of the background sample used to decide that
 LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which the background counts as light
 CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
 INK_HEIGHT = 1.3          # height of a written line (character and zhuyin with its tone marks), in font sizes
+TABLE_OBSTACLE_MAX = 0.4      # a bordered table bigger than this share of the page is taken for a frame, not a table to keep clear of
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -41,7 +42,7 @@ class _Block:
 def _page_blocks(page) -> list:
     """Text blocks to rewrite, in reading order. On a landscape page with text on both halves (a spread) each half is
     handled on its own, so a line in the left column is never joined with one in the right column.
-    Returns ([(block, (x0, x1) of its half)], number of bordered tables, number of other regions left as they are)."""
+    Returns ([(block, (x0, x1) of its half)], bboxes of the bordered tables, number of other regions left as they are)."""
     raw = _text_blocks(page)
     tables = _bordered_tables(page)
     inside = lambda t, r: r[0] <= (t.bbox[0] + t.bbox[2]) / 2 <= r[2] and r[1] <= (t.bbox[1] + t.bbox[3]) / 2 <= r[3]
@@ -57,10 +58,11 @@ def _page_blocks(page) -> list:
     out = []
     for x0, x1 in halves:
         mine = [t for t in texts if x0 <= cx(t) < x1 or (x1 == W and cx(t) >= x0)]
-        for t in _ordered_paragraphs(mine, x1 - x0):
-            t.align = _align(t, x0, x1)                  # a centred title grows on both sides (it was taken as left-aligned before)
+        ordered = _ordered_paragraphs(mine, x1 - x0)
+        for t in ordered:
+            t.align = _align(t, x0, x1, ordered)                  # a centred title grows on both sides (it was taken as left-aligned before)
             out.append((t, (x0, x1)))
-    return out, len(tables), kept
+    return out, tables, kept
 
 
 def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures: list = ()) -> fitz.Rect:
@@ -110,12 +112,13 @@ def _chunks(ts, opts, text: str, size: float, region: fitz.Rect, text_below: boo
     return chunks
 
 
-def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None) -> list:
-    """Vertical bands (y0, y1) of the column x0..x1 (default: the whole width) that no sizeable picture covers
-    (pictures narrower than a quarter of the column, or outside it, don't count)."""
+def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None, tables: list = (), images: bool = True) -> list:
+    """Vertical bands (y0, y1) of the column x0..x1 (default: the whole width) that no sizeable picture or bordered table covers
+    (pictures narrower than a quarter of the column, or outside it, don't count; a table anywhere across the column does)."""
     x1 = W if x1 is None else x1
-    taken = sorted((max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in page.get_image_info())
-                   if min(r[2], x1) - max(r[0], x0) >= (x1 - x0) * 0.25 and r[3] > r[1])
+    taken = sorted([(max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in (page.get_image_info() if images else []))
+                    if min(r[2], x1) - max(r[0], x0) >= (x1 - x0) * 0.25 and r[3] > r[1]] +
+                   [(max(EDGE, t.y0), min(H - EDGE, t.y1)) for t in tables if min(t.x1, x1) > max(t.x0, x0)])
     free, y = [], EDGE
     for a, b in taken:
         if a > y:
@@ -178,11 +181,16 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
         selected = parse_page_selection(pages, len(doc))
         info.update(selected=selected, total_pages=len(doc))
         all_sizes = []
-        per_page = {}
+        per_page, tables_on = {}, {}
         for no in selected:
-            blocks, n_tables, n_kept = _page_blocks(doc[no - 1])
+            blocks, tables, n_kept = _page_blocks(doc[no - 1])
+            # a table is kept as it is, so text must not be written over it; a "table" that overlaps text we rewrite, or covers
+            # much of the page, is a frame find_tables mistook for one (a slide's border, a box around the page) and is no obstacle
             per_page[no] = blocks
-            info["tables"] += n_tables
+            area = doc[no - 1].rect.width * doc[no - 1].rect.height
+            tables_on[no] = [fitz.Rect(r) for r in tables if fitz.Rect(r).get_area() <= TABLE_OBSTACLE_MAX * area
+                             and not any(fitz.Rect(r).intersects(fitz.Rect(t.bbox)) for t, _ in blocks)]
+            info["tables"] += len(tables)
             info["regions"] += n_kept
             all_sizes += [b.size for b, _ in blocks for _ in range(max(1, len(b.text)))]
             if blocks and not info["first_text"]:
@@ -207,6 +215,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 continue
             pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
                         if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
+            pictures += tables_on[no]                    # a bordered table stays as it is on the page: text must not be written over it
             # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
             blocks = []
             for t, half in placed:
@@ -239,8 +248,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             # 2. Flow: the rest runs on in reading order in one column over the same background, in the vertical bands that no
             #    picture occupies (first below the last text in place, then on extra pages). A page that is all picture (no band
             #    tall enough) gets the text on top of the picture.
-            if rest:
-                # columns: the two halves of a spread, otherwise the whole width
+            def flow(per_out, aligned):
+                per_out = [list(p) for p in per_out]
                 # columns: the two halves of a spread, the two text columns of the page, otherwise the whole width
                 spread = len({half for _, half in placed}) > 1
                 gutter = next((c for t in texts if t.column for c in t.column if c is not None), None)
@@ -250,14 +259,29 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     cols, split = [(EDGE, gutter - GAP / 2), (gutter + GAP / 2, W - EDGE)], gutter
                 else:
                     cols, split = [(EDGE, W - EDGE)], None
+                # each column starts where the page's own left-aligned text starts (its left margin), so the lines that run on
+                # line up with the text left in place instead of reaching further out to the page edge (centred text keeps the
+                # whole column, so it stays centred)
+                def text_left(x0, x1):
+                    xs = [t.bbox[0] for t, _ in placed if t.align == "left" and x0 - 1 <= (t.bbox[0] + t.bbox[2]) / 2 <= x1 + 1]
+                    return max(x0, min(xs)) if xs and min(xs) < x1 - 0.3 * (x1 - x0) else x0
+                if aligned:
+                    cols = [(text_left(x0, x1), x1) for x0, x1 in cols]
                 col_top = min((t.bbox[1] for t in texts if t.column), default=EDGE)     # below a title that spans both columns
                 min_band = 2.5 * opts.body_pt * opts.line_height
 
                 def bands(x0, x1):
-                    free = _free_bands(page, W, H, x0, x1)
-                    if sum(b - a for a, b in free) < 0.4 * (H - 2 * EDGE):           # (nearly) all picture: write on top of it
-                        return [(EDGE, H - EDGE)]
-                    return [(a, b) for a, b in free if b - a >= min_band] or [(EDGE, H - EDGE)]
+                    free = _free_bands(page, W, H, x0, x1, tables_on[no])
+                    tall = [(a, b) for a, b in free if b - a >= min_band]
+                    if tall and sum(b - a for a, b in free) >= 0.4 * (H - 2 * EDGE):
+                        return tall
+                    # (nearly) all picture, or no band tall enough: write on top of the pictures, but never on a bordered table
+                    hard = _free_bands(page, W, H, x0, x1, tables_on[no], images=False)
+                    for need in (min_band, opts.body_pt * opts.line_height + 2 * PAD):
+                        ok = [(a, b) for a, b in hard if b - a >= need]
+                        if ok:
+                            return ok
+                    return [(EDGE, H - EDGE)]
 
                 more_areas = [(x0, x1, a, b) for x0, x1 in cols for a, b in bands(x0, x1)]
                 # first page: what lies below the last text in place (in the column where the flow starts), then the later columns
@@ -305,6 +329,13 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     y += 2 * PAD + GAP
                 if not per_out[-1]:
                     per_out.pop()
+                return per_out
+
+            if rest:
+                # lines that run on line up with the text in place when that costs no extra page; otherwise they may use the
+                # page's full width as before (a page with one or two lines on it looks worse than a slightly wider margin)
+                lined_up, wide = flow(per_out, True), flow(per_out, False)
+                per_out = lined_up if len(lined_up) <= len(wide) else wide
             n_out = len(per_out)
 
             bg = _background(doc, no - 1, texts)

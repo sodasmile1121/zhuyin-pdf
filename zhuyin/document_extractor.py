@@ -13,7 +13,7 @@ Rules:
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import fitz
 
@@ -321,10 +321,17 @@ def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock
     return out
 
 
-def _align(b: TextBlock, x0: float, x1: float) -> str:
+def _align(b: TextBlock, x0: float, x1: float, peers: Sequence[TextBlock] = ()) -> str:
+    """"center" for a short block about the middle of its page (or half); "left" otherwise. A block that shares its left edge,
+    but not its right edge, with another block on the page is body text that happens to sit near the middle (a paragraph's
+    one long line), not a centred title: centred lines of equal length share both edges, left-aligned ones only the left."""
     w = x1 - x0
     cx = (b.bbox[0] + b.bbox[2]) / 2
-    return "center" if abs(cx - (x0 + x1) / 2) < 0.04 * w and (b.bbox[2] - b.bbox[0]) < 0.7 * w else "left"
+    if not (abs(cx - (x0 + x1) / 2) < 0.04 * w and (b.bbox[2] - b.bbox[0]) < 0.7 * w):
+        return "left"
+    if any(o is not b and abs(o.bbox[0] - b.bbox[0]) < 2 and abs(o.bbox[2] - b.bbox[2]) > 6 for o in peers):
+        return "left"
+    return "center"
 
 
 def _cluster_images(rects: List[fitz.Rect]) -> List[fitz.Rect]:
@@ -476,12 +483,12 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
                     groups = [_ordered_paragraphs(h, mid) for h in groups]
                     for h, (hx0, hx1) in zip(groups, [(0.0, mid), (mid, W)]):
                         for t in h:
-                            t.align = _align(t, hx0, hx1)
+                            t.align = _align(t, hx0, hx1, h)
                 else:
                     ts = [t for t in texts if mode != "split" or (tcx(t) < mid) == (pi == 0)]
                     ts = _ordered_paragraphs(ts, x1 - x0)
                     for t in ts:
-                        t.align = _align(t, x0, x1)
+                        t.align = _align(t, x0, x1, ts)
                     groups = [ts]
                 pending.append((kinds[pi], x1 - x0, groups, clusters_by_page[pi], extra_by_page[pi]))
 
