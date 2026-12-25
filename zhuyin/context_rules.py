@@ -97,3 +97,50 @@ def apply_tiao_adjust(page: str, chars_zy: List[str]) -> None:
         rest = page[i + 1:i + 3]
         if rest[:1] in TIAO_ADJUST_NEXT and rest[:1] != "" or (rest[:1] == "得" and rest[1:2] in TIAO_ADJUST_AFTER_DE and rest[1:2] != ""):
             chars_zy[i] = "ㄊㄧㄠˊ"
+
+
+# ---- 倒: "to fall over" is ㄉㄠˇ (跌倒, 吹倒, 倒在地上, 大樹倒了); "to pour, upside down, backwards" is ㄉㄠˋ (倒水, 倒立, 倒退) ----
+# a verb that knocks something over, with 倒 as its result (吹倒, 推倒, 撞倒, 昏倒, 病倒, 難不倒); author's request 2026-12-25
+DAO_FALL_VERBS = set("吹推撞絆跌摔昏累病滑颳刮打嚇踢碰撲壓砍拉弄震醉餓凍難擊扳")
+DAO_FALL_NEXT = set("地塌")                     # 倒地, 倒塌
+DAO_POUR_MARKS = set("把將")                    # 把水倒在杯子裡, 把牛奶倒了: pouring
+DAO_CONTAINERS = set("杯碗盆鍋桶瓶壺盤缸槽")      # 倒在碗裡, 倒在鍋中: pouring into something
+DAO_POUR_NEXT = set("在進入掉")                 # 把水倒在地上, 倒進, 倒入, 倒掉
+
+
+def _clause_start(page: str, i: int) -> int:
+    j = i
+    while j > 0 and page[j - 1] not in CLAUSE_END:
+        j -= 1
+    return j
+
+
+def apply_dao_fall(page: str, chars_zy: List[str]) -> None:
+    """倒 that pypinyin read ㄉㄠˋ becomes ㄉㄠˇ (to fall over) after a knocking-over verb, directly or with 不/得 between
+    (吹倒, 推倒, 難不倒, 推得倒), before 地 or 塌, and in 倒在 / 倒了 at the end of a clause when nothing says something is being
+    poured: no 把/將 earlier in the clause, no cup, bowl or pot after 倒在 (他倒在沙發上, 大樹倒了; 把水倒在杯子裡, 倒在碗裡,
+    他把水倒了 stay ㄉㄠˋ). 倒水, 倒茶, 倒立, 倒退, 倒數, 倒影, 倒過來, 倒進 stay ㄉㄠˋ. The other way round, a 倒 read ㄉㄠˇ becomes ㄉㄠˋ when 把/將 earlier in the clause and 在 進 入 掉
+    after it say something is poured (把杯子裡的水倒在地上), unless a knocking-over verb comes first (把他推倒在地)."""
+    for i, c in enumerate(page):
+        if c != "倒" or chars_zy[i] not in ("ㄉㄠˋ", "ㄉㄠˇ"):
+            continue
+        prev = page[i - 1] if i >= 1 else ""
+        prev2 = page[i - 2] if i >= 2 else ""
+        nxt = page[i + 1] if i + 1 < len(page) else ""
+        end = i + 1
+        while end < len(page) and page[end] not in CLAUSE_END:
+            end += 1
+        pouring = any(ch in DAO_POUR_MARKS for ch in page[_clause_start(page, i):i]) or \
+            (nxt == "在" and any(ch in DAO_CONTAINERS for ch in page[i + 1:end]))
+        knocked = prev in DAO_FALL_VERBS or (prev in "不得" and prev2 in DAO_FALL_VERBS)
+        if chars_zy[i] == "ㄉㄠˇ":
+            # the other way round: pouring something somewhere (把水倒在地上, 把垃圾倒進去, 將湯倒入碗中) is ㄉㄠˋ
+            if pouring and not knocked and nxt in DAO_POUR_NEXT:
+                chars_zy[i] = "ㄉㄠˋ"
+            continue
+        if knocked:
+            chars_zy[i] = "ㄉㄠˇ"
+        elif nxt in DAO_FALL_NEXT:
+            chars_zy[i] = "ㄉㄠˇ"
+        elif not pouring and (nxt == "在" or (nxt == "了" and _at_clause_end(page, i + 2))):
+            chars_zy[i] = "ㄉㄠˇ"

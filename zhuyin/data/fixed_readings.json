@@ -99,6 +99,30 @@
         null
       ],
       "_source": "MOE concise edition, checked 2026-12-22: 一會兒 ㄧ ㄏㄨㄟˇ ㄦ; 會 is third tone, so 一 becomes ㄧˋ (tone sandhi); 兒 keeps the system's usual neutral tone"
+    },
+    {
+      "word": "倒楣",
+      "zy": [
+        "ㄉㄠˇ",
+        "ㄇㄟˊ"
+      ],
+      "_source": "author's report 2026-12-25 (倒 readings), checked against the MOE concise dictionary"
+    },
+    {
+      "word": "倒霉",
+      "zy": [
+        "ㄉㄠˇ",
+        "ㄇㄟˊ"
+      ],
+      "_source": "author's report 2026-12-25 (倒 readings), checked against the MOE concise dictionary"
+    },
+    {
+      "word": "倒是",
+      "zy": [
+        "ㄉㄠˋ",
+        null
+      ],
+      "_source": "author's report 2026-12-25 (倒 readings), checked against the MOE concise dictionary"
     }
   ]
 }

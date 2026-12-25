@@ -102,6 +102,7 @@ Executed in this order:
     - A一A with a measure word follows the normal sandhi (一盞一盞 -> ㄧˋ, 一朵一朵, 一根一根): more measure words were added to `MEASURE_WORDS`; verbs keep the neutral 一 (看一看)
     - 場 -> ㄔㄤˇ always (the MOE concise dictionary has only ㄔㄤˇ: 一場音樂會, 一場雨, 一場夢; the mainland ㄔㄤˊ is replaced)
     - 一會兒 -> ㄧˋ ㄏㄨㄟˇ ㄦ˙ (MOE: ㄧ ㄏㄨㄟˇ ㄦ; 會 is third tone, so 一 becomes ㄧˋ)
+12b. **倒: fall over ㄉㄠˇ, pour / upside down ㄉㄠˋ** (`zhuyin/context_rules.py` `apply_dao_fall`, and 倒楣 / 倒霉 ㄉㄠˇ ㄇㄟˊ, 倒是 ㄉㄠˋ in the word table; author's request 2026-12-25, MOE concise dictionary): a 倒 read ㄉㄠˋ becomes ㄉㄠˇ after a knocking-over verb (吹 推 撞 絆 跌 摔 昏 累 病 滑 颳 刮 打 嚇 踢 碰 撲 壓 砍 拉 弄 震 醉 餓 凍 難 擊 扳; also with 不/得 between: 難不倒), before 地 or 塌, and in 倒在 / clause-final 倒了 unless 把/將 earlier in the clause or a cup, bowl or pot after 倒在 says something is poured (他倒在沙發上, 大樹倒了; 把水倒在杯子裡, 倒在碗裡, 我倒了一杯水 stay ㄉㄠˋ). The other way round, ㄉㄠˇ becomes ㄉㄠˋ with 把/將 earlier and 在 進 入 掉 after (把杯子裡的水倒在地上), unless a knocking-over verb comes first (把他推倒在地)
 13. **"一" and "不" tone sandhi** (`tone_sandhi.py`, always last; judged by the base tone of the next character, which for a single character in the Taiwan readings table is its Taiwan tone: 不寂寞 -> ㄅㄨˋ, 一夕 -> ㄧˊ)
    - "不": before tone 4 -> ㄅㄨˊ; otherwise -> ㄅㄨˋ; 差不多 -> ˙ㄅㄨ. **A不A is no special case** (changed by the author 2026-12-22; earlier it was ˙ㄅㄨ): 好不好 -> ㄏㄠˇ ㄅㄨˋ ㄏㄠˇ, 是不是 -> ㄕˋ ㄅㄨˊ ㄕˋ; the 07 answer key was changed to match
    - "一": before tones 1, 2, 3 -> ㄧˋ; before tone 4 -> ㄧˊ; in a reduplicated verb (看一看) -> ˙ㄧ; reduplicated measure words (一個一個) change tone as usual
@@ -124,6 +125,7 @@ Executed in this order:
 | + 個 neutral tone, 隻, 12 OpenCC-collision characters, verb 數 (2026-12-22) | 94.0% (78/83) | 91.9% (91/99) | 93.3% (70/75) |
 | + 背 (carry) -> ㄅㄟ | 95.2% (79/83) | 91.9% (91/99) | 93.3% (70/75) |
 | + 得 after any verb or adjective, 還, 長, V得了, 種子, 數 + object | 96.4% (80/83) | 94.9% (94/99) | 94.7% (71/75) |
+| + 倒 fall / pour (2026-12-25) | 97.6% (81/83) | 94.9% (94/99) | 94.7% (71/75) |
 
 **Final validation set 09 (measured once, on 2026-12-17): 96.4% (80/83)**, using the pipeline of that date (rules added later, such as 個, 隻, the OpenCC-collision characters, verb 數 and 背, were not re-measured on 09 except once more on 2026-12-22 after all but 背, which gave the same 96.4%; the public figure is still that one) (the MOE dictionary is not adopted). Do not tune rules for it again; a new setting needs a new validation set.
 
@@ -283,7 +285,7 @@ Principle: **never record file contents or file names**, and collect no personal
 - A bracketed note after the word column is an annotation: "數數（第二字）" means the second 數; "垃圾（垃）" means the target character is 垃
 - Check sentences (e.g. the author's sentence groups for 得, 地, 一 and 不) are only for confirming that a rule took effect, **never for tuning rules**
 
-**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_image_only_pages.py` (scanned pages inside a text file); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_more_readings.py` (種, 調, 場, 一會兒 ...); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
+**Unit tests** (`tests/`, run from the repo root with `.venv/bin/python -m pytest`): `test_pipeline.py`; `test_page_selection.py` (page selection, duplicate text, bordered tables); `test_image_only_pages.py` (scanned pages inside a text file); `test_de_rules.py` (得, 地, 差); `test_measure_words.py` (個, 隻); `test_taiwan_chars.py` (績, 跡, 乾 ...); `test_shu_verb.py` (數); `test_bei_carry.py` (背); `test_kin_terms.py` (媽媽 ...); `test_context_rules.py` (得, 了, 還, 長, 種子); `test_more_readings.py` (種, 調, 場, 一會兒 ...); `test_dao.py` (倒); `test_api.py` (FastAPI: success flow, error codes, rate limits, timeouts, subprocess crashes).
 
 **Rule**: after every change to zhuyin judgement or layout, rerun `run_quality_test.py` and report whether the 06, 07 and 08 accuracy regressed.
 
