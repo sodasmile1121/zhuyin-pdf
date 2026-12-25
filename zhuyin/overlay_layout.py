@@ -183,13 +183,14 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
         selected = parse_page_selection(pages, len(doc))
         info.update(selected=selected, total_pages=len(doc))
         all_sizes = []
-        per_page, tables_on = {}, {}
+        per_page, tables_on, kept_on = {}, {}, {}
         for k, no in enumerate(selected):
             tick("read", k, len(selected))
             blocks, tables, n_kept = _page_blocks(doc[no - 1])
             # a table is kept as it is, so text must not be written over it; a "table" that overlaps text we rewrite, or covers
             # much of the page, is a frame find_tables mistook for one (a slide's border, a box around the page) and is no obstacle
             per_page[no] = blocks
+            kept_on[no] = len(tables) + n_kept           # tables and regions left as they are: such a page is not "only a picture"
             area = doc[no - 1].rect.width * doc[no - 1].rect.height
             tables_on[no] = [fitz.Rect(r) for r in tables if fitz.Rect(r).get_area() <= TABLE_OBSTACLE_MAX * area
                              and not any(fitz.Rect(r).intersects(fitz.Rect(t.bbox)) for t, _ in blocks)]
@@ -212,7 +213,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             if not texts:                                # nothing to annotate: a picture is copied as it is, a blank page is left out
                 if not _looks_blank(page):
                     out.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
-                    info["image_only"].append(no)
+                    if not kept_on[no]:                  # a page of tables is reported as tables, not as a picture
+                        info["image_only"].append(no)
                     counts.append(1)
                 else:
                     info["blank"].append(no)
