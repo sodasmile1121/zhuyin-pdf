@@ -12,6 +12,9 @@ from zhuyin.layout import LayoutOptions
 from zhuyin.pipeline import convert_pdf
 
 
+RESTRICTED_MESSAGE = "這份 PDF 的出版者設定了禁止修改或複製，所以沒辦法加注音"
+
+
 class ConvertError(Exception):
     def __init__(self, code: str, message: str, status: int = 400, details: Optional[dict] = None):
         super().__init__(message)
@@ -28,6 +31,10 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             return
         if doc.is_encrypted or doc.needs_pass:
             conn.send(("error", "encrypted", "這份 PDF 有密碼保護，請先解除密碼再上傳", {}))
+            return
+        # Opens without a password but the publisher forbade modifying or copying it: respect that (author's decision 2026-12-25)
+        if doc.metadata.get("encryption") and not (doc.permissions & fitz.PDF_PERM_MODIFY and doc.permissions & fitz.PDF_PERM_COPY):
+            conn.send(("error", "restricted", RESTRICTED_MESSAGE, {}))
             return
         if not doc.is_pdf or len(doc) == 0:
             conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞", {}))
@@ -49,7 +56,7 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
         conn.close()
 
 
-_STATUS = {"corrupt_pdf": 400, "encrypted": 400, "page_selection_invalid": 422, "too_many_pages": 422,
+_STATUS = {"corrupt_pdf": 400, "encrypted": 400, "restricted": 400, "page_selection_invalid": 422, "too_many_pages": 422,
            "scanned_pdf": 422, "server_error": 500}
 
 

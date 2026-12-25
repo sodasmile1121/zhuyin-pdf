@@ -45,6 +45,16 @@ def make_encrypted():
     return data
 
 
+def make_restricted():
+    """Opens without a password, but the publisher forbade modifying and copying it."""
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 100), "你好", fontname="china-t")
+    data = doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_128, owner_pw="owner", user_pw="",
+                       permissions=fitz.PDF_PERM_PRINT | fitz.PDF_PERM_ACCESSIBILITY)
+    doc.close()
+    return data
+
+
 class ApiTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -151,6 +161,13 @@ class TestErrors(ApiTest):
     def test_encrypted(self):
         r = self.post(make_encrypted())
         self.assertEqual((r.status_code, self.error_code(r)), (400, "encrypted"))
+
+    def test_restricted(self):
+        r = self.post(make_restricted())
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "restricted"))
+        self.assertIn("禁止修改或複製", r.json()["error"]["message"])
+        r = self.client.post("/api/preview", content=make_restricted(), headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "restricted"))
 
     def test_scanned(self):
         r = self.post(make_scanned())
