@@ -29,11 +29,11 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 
 /* Card */
 .card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px; position: relative;
-        grid-template-areas: "upload" "pages" "preview" "settings" "go" "out"; }
-.card > .drop { grid-area: upload; } .a-pages { grid-area: pages; display: grid; gap: 10px; }
-.a-preview { grid-area: preview; display: grid; gap: 8px; } .a-settings { grid-area: settings; display: grid; gap: 10px; }
+        grid-template-areas: "upload" "pages" "side" "go" "out"; }
+.card > .drop { grid-area: upload; } .a-pages { grid-area: pages; display: grid; gap: 10px; } .a-right { grid-area: side; display: grid; gap: 18px; }
 .card > .go-wrap { grid-area: go; } .a-out { grid-area: out; display: grid; gap: 18px; }
 .a-out:not(:has(> :not([hidden]))) { display: none; }       /* nothing to say yet: take no room */
+.a-preview { display: grid; gap: 8px; } .a-settings { display: grid; gap: 10px; }
 .pv-title { margin-bottom: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* What a user who keeps the defaults needs stands out (a big upload box, a big convert button). The preview and the optional
@@ -54,43 +54,54 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-bar .pv-btn { width: 34px; height: 34px; font-size: 1.2rem; }
 .pv-bar .pv-page input { width: 3.2em; padding: 4px; }
 .pv-bar .pv-total { font-size: .82rem; }
-/* settings: the layout buttons, then the numbers with their names inside the boxes and the reset button */
+/* settings: the layout buttons, then the numbers (name above each box) and the reset button */
 .a-settings .modes { gap: 8px; }
 .a-settings .modes .mode > span { padding: 6px; font-size: .88rem; border-radius: 8px; }
 .a-nums { display: grid; gap: 6px; }
-.a-nums .opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.a-nums .opt { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px; border: 1px solid #aebdb3; border-radius: 8px; background: #fff; cursor: text; }
-.a-nums .opt:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
-.a-nums .opt:has(input.bad) { border-color: var(--red); }
-.a-nums .opt-name { flex: none; font-size: .82rem; color: var(--muted); white-space: nowrap; }
-.a-nums .opt input[type=number] { flex: 1; width: 100%; min-width: 2.4em; padding: 6px 0; border: 0; background: none; box-shadow: none; text-align: right; font-size: .95rem; }
-.a-nums .opt i { flex: none; font-size: .8rem; color: var(--muted); }
+.a-nums .opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.a-nums .opt { display: grid; gap: 4px; min-width: 0; }
+.a-nums .opt-name { font-size: .82rem; color: var(--muted); line-height: 1.3; }
+.a-nums .opt-in { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px; border: 1px solid #aebdb3; border-radius: 8px; background: #fff; cursor: text; }
+.a-nums .opt-in:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(62, 107, 85, .18); }
+.a-nums .opt-in:has(input.bad) { border-color: var(--red); }
+.a-nums .opt-in input[type=number] { flex: 1; width: 100%; min-width: 2em; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; font-size: .95rem; }
+.a-nums .opt-in i { flex: none; font-size: .8rem; color: var(--muted); }
 .a-nums .opt-grid #opt-reset { grid-column: 1 / -1; }
 .btn.btn-soft { padding: 8px 16px; font-size: .92rem; background: var(--green-soft); color: var(--green-dark); border: 1px solid var(--green); }
 .btn.btn-soft:hover:not(:disabled) { background: #dce9e1; }
-.a-preview.idle, .a-settings.idle { display: none; }      /* phones: nothing of the preview or the settings until a file is chosen */
-/* Desktop: an open book of two equal pages. Left page: file, pages, convert, result. Right page: the preview, as tall as the upload
-   box beside it, then the layout settings level with the page selection and the convert button */
+.a-preview.idle, .a-settings.idle, .a-right:has(> .a-preview.idle) { display: none; }   /* phones: nothing of this until a file is chosen */
+/* Desktop: an open book of two equal pages. Left page: the upload box, page selection, convert button, then the result. Right page:
+   the preview and the layout settings, a fixed size: the result only shortens the upload box. Before a conversion the rows match:
+   the preview is as tall as the upload box, the layout buttons sit level with the page selection, the numbers with the convert button */
 @media (min-width: 900px) {
   main { max-width: 1140px; }
-  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; padding: 28px 32px; row-gap: 16px;
-          grid-template-areas: "upload preview" "pages settings" "go settings" "out .";
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; row-gap: 0; padding: 28px 32px;
+          grid-template-areas: "upload side" "pages side" "go side" "out side";
           grid-template-rows: minmax(320px, 1fr) auto auto auto; }
   .card::before { content: ""; position: absolute; top: 28px; bottom: 28px; left: 50%; border-left: 1px dashed var(--line); }   /* the spine */
+  .card > .drop { margin-bottom: 16px; }
+  .a-pages { height: 46px; margin-bottom: 16px; align-content: center; }
+  .card > .go-wrap .btn { display: flex; align-items: center; justify-content: center; height: 68px; padding: 0 24px; }
+  .a-out { margin-top: 16px; }
+  .a-right { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .a-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .a-preview .pv-title { display: none; }                       /* the right page is obviously the preview */
-  .a-preview { display: flex; flex-direction: column; min-height: 0; }
   .a-preview .pv-frame { flex: 1; }
   .a-preview .pv-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: none; box-shadow: none; }
-  .a-settings { align-self: start; }
+  .a-settings { flex: none; gap: 16px; }
+  .a-settings .modes { height: 46px; }
+  .a-nums { height: 68px; align-content: end; }
   .a-nums .opt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
-  .a-nums .opt-grid #opt-reset { grid-column: auto; white-space: nowrap; padding: 6px 14px; }
+  .a-nums .opt-in { height: 46px; }                                  /* name 18 + gap 4 + box 46 = the 68 px of the convert button */
+  .a-nums .opt-grid #opt-reset { grid-column: auto; height: 46px; padding: 0 16px; white-space: nowrap; }
   /* before a file is chosen the right page is empty but keeps its size, so nothing jumps when the settings appear */
+  .a-right:has(> .a-preview.idle) { display: flex; }
   .a-preview.idle { display: flex; }
   .a-preview.idle .pv-bar { visibility: hidden; }
   .a-settings.idle { display: grid; visibility: hidden; }
 }
 /* Desktop tall enough: the whole page fits the window without scrolling (author's choice 2026-12-25). The card takes the height
-   left under the logo; the upload box and the preview beside it give and take the spare room (the result shrinks both) */
+   left under the logo; the upload box and the preview take the spare room (a result later shortens only the upload box) */
 @media (min-width: 900px) and (min-height: 600px) {
   main { height: 100vh; display: flex; flex-direction: column; padding: 30px 18px 10px; max-width: 1080px; }
   .head { flex: none; margin-bottom: 26px; }                  /* room around the logo, so the card doesn't crowd it */
