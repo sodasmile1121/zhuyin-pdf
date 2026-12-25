@@ -35,14 +35,15 @@ def test_bigger_font_or_spacing_needs_more_room(tmp_path):
 
 
 def test_validate_ranges():
-    for bad in (dict(body_pt=13), dict(body_pt=33), dict(line_height=1.4), dict(line_height=3.1), dict(char_gap=-1), dict(char_gap=11), dict(body_pt=float("nan"))):
+    for bad in (dict(body_pt=9), dict(body_pt=41), dict(line_height=1.2), dict(line_height=4.1), dict(char_gap=-1), dict(char_gap=21), dict(body_pt=float("nan"))):
         try:
             LayoutOptions(**bad).validate()
         except ValueError:
             continue
         raise AssertionError(bad)
     LayoutOptions().validate()
-    LayoutOptions(body_pt=14, line_height=3.0, char_gap=10).validate()
+    LayoutOptions(body_pt=10, line_height=1.3, char_gap=0).validate()
+    LayoutOptions(body_pt=40, line_height=4.0, char_gap=20).validate()
 
 
 class TestApi(t.ApiTest):

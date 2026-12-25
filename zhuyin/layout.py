@@ -30,9 +30,9 @@ INLINE_IMAGE_MAX_ENLARGE = 1.5     # maximum enlargement for images kept in read
 
 
 # ---- layout options chosen by the user (numbers; the same ranges are enforced by the API and the page) ----
-FONT_PT_RANGE = (14.0, 32.0)        # body font size in pt
-LINE_HEIGHT_RANGE = (1.5, 3.0)      # line height as a multiple of the font size (lines that carry zhuyin)
-CHAR_GAP_RANGE = (0.0, 10.0)        # extra space after every character in pt
+FONT_PT_RANGE = (10.0, 40.0)        # body font size in pt
+LINE_HEIGHT_RANGE = (1.3, 4.0)      # line height as a multiple of the font size (lines that carry zhuyin)
+CHAR_GAP_RANGE = (0.0, 20.0)        # extra space after every character in pt
 
 
 @dataclass

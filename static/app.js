@@ -177,9 +177,9 @@ async function slicePages(file, spec) {
 
 /* ---------- Layout numbers (font size, line height, character gap) and the one-page preview ---------- */
 const OPTS = [
-  { id: "o-font", q: "font_pt", name: "字體大小", min: 14, max: 32, def: 18 },
-  { id: "o-line", q: "line_height", name: "行距", min: 1.5, max: 3, def: 1.95 },
-  { id: "o-gap", q: "char_gap", name: "字間", min: 0, max: 10, def: 0 },
+  { id: "o-font", q: "font_pt", name: "字體大小", min: 10, max: 40, def: 18 },
+  { id: "o-line", q: "line_height", name: "行距", min: 1.3, max: 4, def: 1.95 },
+  { id: "o-gap", q: "char_gap", name: "字間", min: 0, max: 20, def: 0 },
 ];
 /* Returns {ok, msg, query, custom}: query is "font_pt=..&line_height=..&char_gap=.." (empty when everything is at the default) */
 function readOptions() {
