@@ -151,3 +151,31 @@ def test_two_columns_are_read_one_after_the_other():
     from zhuyin.overlay_layout import _page_blocks
     with fitz.open(src) as d2:
         assert "".join(t.text for t, _ in _page_blocks(d2[0])[0]) == text
+
+
+def test_keep_page_centred_title_stays_on_one_line_at_a_large_size():
+    from zhuyin.layout import LayoutOptions
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((200, 70), "我們的社區小農場", fontname="china-t", fontsize=26)       # centred on the page
+    p.insert_text((250, 100), "三年二班", fontname="china-t", fontsize=12)
+    p.insert_text((50, 160), SENT, fontname="china-t", fontsize=13)
+    _, out = _convert(doc, options=LayoutOptions(30))
+    title = [w for w in out[0].get_text("words") if any(c in w[4] for c in "我們的社區小農場") and w[1] < 140]
+    assert all(c in "".join(w[4] for w in title) for c in "我們的社區小農場")
+    assert len({round(w[1]) for w in title}) == 1                                       # all eight characters on one line
+
+
+class TestPreviewPages(t.ApiTest):
+    def test_preview_can_show_every_output_page(self):
+        doc = fitz.open()
+        p = doc.new_page()
+        p.insert_textbox(fitz.Rect(40, 40, 560, 800), SENT * 30, fontname="china-t", fontsize=12)
+        pdf = doc.tobytes()
+        first = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow", content=pdf, headers=t.PDF)
+        n = int(first.headers["x-output-pages"])
+        assert n >= 2 and first.headers["x-output-page"] == "1"
+        second = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow&out=2", content=pdf, headers=t.PDF)
+        assert second.headers["x-output-page"] == "2" and second.content != first.content
+        past = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow&out=999", content=pdf, headers=t.PDF)
+        assert past.headers["x-output-page"] == str(n)                                  # clamped to the last page

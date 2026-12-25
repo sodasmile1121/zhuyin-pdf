@@ -218,7 +218,8 @@ function readOptions() {
 }
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
-const pv = { doc: null, file: null, total: 0, page: 1, timer: null, ctl: null, url: null, seq: 0 };
+// sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
+const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, url: null, seq: 0 };
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
@@ -231,8 +232,8 @@ function pvSelected() {
 function pvCurrent() { return Math.floor(Number($("pv-page").value)) || pv.page; }
 function pvNav() {
   const sel = pvSelected(), cur = pvCurrent();
-  $("pv-prev").disabled = sel ? !sel.some((p) => p < cur) : cur <= 1;
-  $("pv-next").disabled = sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total);
+  $("pv-prev").disabled = pv.sub <= 1 && (sel ? !sel.some((p) => p < cur) : cur <= 1);
+  $("pv-next").disabled = pv.sub >= pv.subTotal && (sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total));
   setText($("pv-total"), !pv.total ? "" : sel ? `選了 ${sel.length} 頁` : `共 ${pv.total} 頁`);
   $("pv-page").max = pv.total || "";
 }
@@ -242,12 +243,13 @@ function pvOnSelection() {
   const sel = pvSelected();
   if (sel && !sel.includes(pvCurrent())) {
     $("pv-page").value = sel[0];
+    pv.sub = 1;
     pvSchedule(300);
   }
   pvNav();
 }
 function pvReset() {           // a new file was chosen
-  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.shown = false;
+  pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1; pv.sub = 1; pv.subTotal = 1; pv.shown = false;
   $("pv-page").value = 1;
   $("pv-img").hidden = true;
   pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
@@ -302,16 +304,20 @@ async function pvRender() {
     (await one.copyPages(doc, [want - 1])).forEach((p) => one.addPage(p));
     const body = new Blob([await one.save()], { type: "application/pdf" });
     if (my !== pv.seq) return;
-    const resp = await fetch("/api/preview?pages=1" + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
+    const resp = await fetch(`/api/preview?pages=1&out=${pv.sub}` + (o.query ? "&" + o.query : ""), { method: "POST", headers: { "Content-Type": "application/pdf" }, body, signal: ctl.signal });
     if (my !== pv.seq) return;
     if (!resp.ok) {
       let msg = "預覽失敗了，請稍後再試";
       try { msg = (await resp.json()).error.message || msg; } catch (e) { /* not JSON */ }
       $("pv-img").hidden = true;
+      pv.sub = 1; pv.subTotal = 1; pvNav();
       pvNote(msg, true);
       return;
     }
     const n = Number(resp.headers.get("X-Output-Pages")) || 1;
+    pv.subTotal = n;
+    pv.sub = Number(resp.headers.get("X-Output-Page")) || 1;          // the server clamps a request past the last page
+    pvNav();
     const url = URL.createObjectURL(await resp.blob());
     if (my !== pv.seq) { URL.revokeObjectURL(url); return; }
     if (pv.url) URL.revokeObjectURL(pv.url);
@@ -321,7 +327,7 @@ async function pvRender() {
     const sel = pvSelected();
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
-      : n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
+      : n > 1 ? `這一頁排成了 ${n} 頁，這是第 ${pv.sub} 頁` : "");
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
@@ -336,16 +342,21 @@ function syncMode() { $("backing-row").hidden = document.querySelector('input[na
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
 $("backing").addEventListener("change", () => pvSchedule(0));
 syncMode();
-$("pv-page").addEventListener("input", () => pvSchedule(450));
+$("pv-page").addEventListener("input", () => { pv.sub = 1; pvSchedule(450); });
 // The arrows step through the chosen pages only (all pages when the whole file is converted)
+// The arrows first step through the output pages of the source page on show, then to the previous / next (chosen) source page
 $("pv-prev").addEventListener("click", () => {
+  if (pv.sub > 1) { pv.sub -= 1; pvNav(); pvSchedule(0); return; }
   const sel = pvSelected(), cur = pvCurrent();
   $("pv-page").value = sel ? (sel.filter((p) => p < cur).pop() || cur) : Math.max(1, cur - 1);
+  pv.sub = 9999; pv.subTotal = 9999;                       // the last output page of that source page (the server clamps)
   pvNav(); pvSchedule(0);
 });
 $("pv-next").addEventListener("click", () => {
+  if (pv.sub < pv.subTotal) { pv.sub += 1; pvNav(); pvSchedule(0); return; }
   const sel = pvSelected(), cur = pvCurrent();
   $("pv-page").value = sel ? (sel.find((p) => p > cur) || cur) : Math.min(pv.total || 9999, cur + 1);
+  pv.sub = 1; pv.subTotal = 1;
   pvNav(); pvSchedule(0);
 });
 $("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); $("backing").checked = true; showOptMsg(""); pvSchedule(0); });

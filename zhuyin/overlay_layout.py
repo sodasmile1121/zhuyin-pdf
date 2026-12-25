@@ -14,7 +14,7 @@ import fitz
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 
-from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _bordered_tables, _merge_char_blocks, _ordered_paragraphs, _text_blocks)
+from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_tables, _merge_char_blocks, _ordered_paragraphs, _text_blocks)
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -56,7 +56,9 @@ def _page_blocks(page) -> list:
     out = []
     for x0, x1 in halves:
         mine = [t for t in texts if x0 <= cx(t) < x1 or (x1 == W and cx(t) >= x0)]
-        out += [(t, (x0, x1)) for t in _ordered_paragraphs(mine, x1 - x0)]
+        for t in _ordered_paragraphs(mine, x1 - x0):
+            t.align = _align(t, x0, x1)                  # a centred title grows on both sides (it was taken as left-aligned before)
+            out.append((t, (x0, x1)))
     return out, len(tables), kept
 
 
