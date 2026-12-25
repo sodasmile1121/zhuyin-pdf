@@ -10,10 +10,10 @@ function syncKind() {
 }
 document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", syncKind));
 
-// Put a message into an element so that, when it has to wrap, it breaks only after a comma or a bracket (never in the middle of a phrase)
+// Put a message into an element so that, when it has to wrap, it breaks only after a comma, a bracket or a closing quote (never in the middle of a phrase)
 function setText(el, text) {
   el.textContent = "";
-  String(text).split(/(?<=[，、；：。？！）])(?![，、；：。？！）])|(?=（)/).forEach((part) => {
+  String(text).split(/(?<=[，、；：。？！）」』])(?![，、；：。？！）」』])|(?=（)/).forEach((part) => {
     if (!part) return;
     const s = document.createElement("span");
     s.className = "clause";

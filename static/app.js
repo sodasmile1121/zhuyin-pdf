@@ -52,6 +52,7 @@ function refresh() {
   $("go").disabled = !!why;
   setText($("go-why"), why);
   if (!why) $("go-wrap").classList.remove("tell");
+  pvOnSelection();                                     // the preview follows the chosen pages
 }
 
 $("go-wrap").addEventListener("click", () => {      // the disabled button itself gets no clicks (pointer-events: none), its wrapper does
@@ -84,10 +85,10 @@ function setFile(f) {
   refresh();
 }
 
-// Put a message into an element so that, when it has to wrap, it breaks only after a comma or a bracket (never in the middle of a phrase)
+// Put a message into an element so that, when it has to wrap, it breaks only after a comma, a bracket or a closing quote (never in the middle of a phrase)
 function setText(el, text) {
   el.textContent = "";
-  String(text).split(/(?<=[，、；：。？！）])(?![，、；：。？！）])|(?=（)/).forEach((part) => {
+  String(text).split(/(?<=[，、；：。？！）」』])(?![，、；：。？！）」』])|(?=（)/).forEach((part) => {
     if (!part) return;
     const s = document.createElement("span");
     s.className = "clause";
@@ -217,11 +218,31 @@ function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); 
 
 const pv = { doc: null, file: null, total: 0, page: 1, timer: null, ctl: null, url: null, seq: 0 };
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
+/* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
+function pvSelected() {
+  if (!$("partial").checked) return null;
+  const r = checkPagesFormat($("pages").value);
+  if (!r.ok) return null;
+  const list = pv.total ? r.list.filter((p) => p <= pv.total) : r.list;
+  return list.length ? list : null;
+}
+function pvCurrent() { return Math.floor(Number($("pv-page").value)) || pv.page; }
 function pvNav() {
-  $("pv-prev").disabled = pv.page <= 1;
-  $("pv-next").disabled = !pv.total || pv.page >= pv.total;
-  setText($("pv-total"), pv.total ? `共 ${pv.total} 頁` : "");
+  const sel = pvSelected(), cur = pvCurrent();
+  $("pv-prev").disabled = sel ? !sel.some((p) => p < cur) : cur <= 1;
+  $("pv-next").disabled = sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total);
+  setText($("pv-total"), !pv.total ? "" : sel ? `選了 ${sel.length} 頁` : `共 ${pv.total} 頁`);
   $("pv-page").max = pv.total || "";
+}
+/* The chosen pages changed: if the page on show is no longer among them, jump to the first chosen page */
+function pvOnSelection() {
+  if (!pv.total) return;
+  const sel = pvSelected();
+  if (sel && !sel.includes(pvCurrent())) {
+    $("pv-page").value = sel[0];
+    pvSchedule(300);
+  }
+  pvNav();
 }
 function pvReset() {           // a new file was chosen
   pv.doc = null; pv.file = null; pv.total = 0; pv.page = 1;
@@ -284,7 +305,10 @@ async function pvRender() {
     if (pv.url) URL.revokeObjectURL(pv.url);
     pv.url = url;
     $("pv-img").src = url; $("pv-img").hidden = false;
-    pvNote(resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音" : n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
+    const sel = pvSelected();
+    pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
+      : resp.headers.get("X-Image-Only") ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
+      : n > 1 ? `這一頁排成了 ${n} 頁，這裡只顯示第 1 頁` : "");
   } catch (err) {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
@@ -298,8 +322,17 @@ document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListene
 $("backing").addEventListener("change", () => pvSchedule(0));
 syncMode();
 $("pv-page").addEventListener("input", () => pvSchedule(450));
-$("pv-prev").addEventListener("click", () => { $("pv-page").value = Math.max(1, (Number($("pv-page").value) || pv.page) - 1); pvSchedule(0); });
-$("pv-next").addEventListener("click", () => { $("pv-page").value = Math.min(pv.total || 9999, (Number($("pv-page").value) || pv.page) + 1); pvSchedule(0); });
+// The arrows step through the chosen pages only (all pages when the whole file is converted)
+$("pv-prev").addEventListener("click", () => {
+  const sel = pvSelected(), cur = pvCurrent();
+  $("pv-page").value = sel ? (sel.filter((p) => p < cur).pop() || cur) : Math.max(1, cur - 1);
+  pvNav(); pvSchedule(0);
+});
+$("pv-next").addEventListener("click", () => {
+  const sel = pvSelected(), cur = pvCurrent();
+  $("pv-page").value = sel ? (sel.find((p) => p > cur) || cur) : Math.min(pv.total || 9999, cur + 1);
+  pvNav(); pvSchedule(0);
+});
 $("opt-reset").addEventListener("click", () => { OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); }); $("backing").checked = true; showOptMsg(""); pvSchedule(0); });
 
 async function convert() {
