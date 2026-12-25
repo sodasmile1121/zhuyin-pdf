@@ -179,3 +179,17 @@ class TestPreviewPages(t.ApiTest):
         assert second.headers["x-output-page"] == "2" and second.content != first.content
         past = self.client.post("/api/preview?pages=1&font_pt=30&mode=reflow&out=999", content=pdf, headers=t.PDF)
         assert past.headers["x-output-page"] == str(n)                                  # clamped to the last page
+
+
+def test_keep_page_lines_too_tall_for_their_place_never_overlap():
+    """A poem: one short line per block, close together. At a large size a line no longer fits above the next one;
+    it must move on instead of being written over it."""
+    from zhuyin.layout import LayoutOptions
+    doc = fitz.open()
+    p = doc.new_page()
+    for k, line in enumerate(["雨落在屋頂上，", "滴答，滴答；", "雨落在荷葉上，", "咚咚，咚咚；"]):
+        p.insert_text((220, 120 + 28 * k), line, fontname="china-t", fontsize=16)
+    _, out = _convert(doc, options=LayoutOptions(40, 4, 20))
+    for page in out:
+        rows = sorted({round(w[3]) for w in page.get_text("words") if any("一" <= ch <= "鿿" for ch in w[4])})
+        assert all(b - a >= 40 for a, b in zip(rows, rows[1:])), rows          # 40 pt characters: lines at least a character apart

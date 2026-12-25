@@ -218,8 +218,10 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .result-text { font-weight: 700; color: var(--green-dark); font-size: 1.05rem; }
 .result-note { white-space: pre-line; justify-self: center; width: fit-content; max-width: 100%; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 8px; }
 .result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
-.result-small { font-size: .8rem; color: var(--muted); margin-top: -6px; }
-@media (min-width: 561px) { .result-warn, .result-small { white-space: nowrap; } }
+.btn.btn-download { background: #b4531c; }                     /* warm, so it can't be mistaken for the green convert button */
+.btn.btn-download:hover { background: #95420f; }
+.btn.btn-download:focus-visible { outline-color: rgba(180, 83, 28, .4); }
+@media (min-width: 561px) { .result-warn { white-space: nowrap; } }
 
 /* Footer */
 .foot { text-align: center; margin-top: 20px; color: var(--muted); font-size: .82rem; line-height: 1.7; }
@@ -317,7 +319,6 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   .drop-main { font-size: clamp(13px, calc((100vw - 90px) / 17), 15px); }
   .result-text { font-size: clamp(12px, calc((100vw - 110px) / 18), 14.7px); }
   .result-warn { font-size: clamp(11.5px, calc((100vw - 110px) / 19.5), 14.7px); }
-  .result-small { font-size: clamp(11px, calc((100vw - 110px) / 21.5), 13.1px); }
 
 }
 @media (max-width: 340px) { .field-label, .field-msg { font-size: 12px; } }

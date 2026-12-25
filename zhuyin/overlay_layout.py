@@ -26,6 +26,7 @@ BACKING_ALPHA = 0.82  # white backing, only where the text lands on a dark or bu
 BUSY_DPI = 30         # resolution of the background sample used to decide that
 LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which the background counts as light
 CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
+INK_HEIGHT = 1.3          # height of a written line (character and zhuyin with its tone marks), in font sizes
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -90,16 +91,18 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures
     return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
 
 
-def _chunks(ts, opts, text: str, size: float, region: fitz.Rect) -> list:
+def _chunks(ts, opts, text: str, size: float, region: fitz.Rect, text_below: bool = False) -> list:
     """Break the text into lines that fit the region's width, then into chunks that fit its height: [[(line, height), ...], ...]."""
     lines = ts._break_lines(ts._tokens(text, size), region.width - 2 * PAD, size)
     lh_ann = size * opts.line_height
     lh_plain = lh_ann * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED
-    cap = max(region.height - 2 * PAD, lh_ann)
+    cap = region.height - 2 * PAD
     chunks, used = [[]], 0.0
+    if lines and text_below and size * INK_HEIGHT > cap + GAP:
+        chunks.append([])            # not even one line fits above the text below it (it would be written over it): all of it moves on
     for ln in lines:
         h = lh_ann if any(t.kind == "han" for t in ln) else lh_plain
-        if used + h > cap and chunks[-1]:
+        if used + h > max(cap, lh_ann) and chunks[-1]:
             chunks.append([])
             used = 0.0
         chunks[-1].append((ln, h))
@@ -218,10 +221,10 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             rest = []                                        # text that continues in the flow, in reading order: (text, size, align)
             flow_top = None
             for i, b in enumerate(blocks):
-                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region)
+                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
                 if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
                     for f in (0.95, 0.9, 0.85, 0.8, 0.75):
-                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region)
+                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region, b.region.y1 < H - EDGE - 0.5)
                         if len(smaller) == 1:
                             b.size, chunks = b.size * f, smaller
                             break
