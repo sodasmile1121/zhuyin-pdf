@@ -122,3 +122,11 @@ class TestBackingApi(t.ApiTest):
         assert self.client.post("/api/convert?backing=0", content=pdf, headers=t.PDF).status_code == 200
         bad = self.client.post("/api/preview?backing=maybe", content=pdf, headers=t.PDF)
         assert bad.status_code == 422 and self.error_code(bad) == "invalid_options"
+
+
+def test_worksheet_blanks_and_symbols_survive_cleaning():
+    from zhuyin.pdf_service import clean_text
+    assert clean_text("樹葉變成（　　　）色。") == "樹葉變成（　　　）色。"     # the blank to write in stays
+    assert clean_text("藏在＿＿＿＿裡") == "藏在＿＿＿＿裡"
+    assert clean_text("① 考了½") == "①考了½" and clean_text("25℃") == "25℃"
+    assert clean_text("Hello   world  你好") == "Hello world你好"

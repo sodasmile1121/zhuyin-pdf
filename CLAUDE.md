@@ -174,7 +174,7 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
   - within one block, a "one character per line" layer that together spells the other lines' text is dropped
 - **Bordered tables are kept as they are**: PyMuPDF's `find_tables()` finds tables with borders and at least 2 rows x 2 columns; the whole table region is kept as an image (the fallback rule applies) and the text inside is not extracted, so characters in a table get **no zhuyin**; everything outside the table is annotated as usual. **The table image stays in its original reading order**, arranged with the surrounding text by its original vertical position (illustrations still go at the top of the page). **A table image may only be enlarged proportionally (at most 1.5x) up to the page width and never distorted**; it is rendered at a higher resolution (up to 300 dpi, 1800 px wide) to avoid blur, and the vertical spacing is reduced. Tables without borders are not detected and not handled
 - **Isolated digits** at the top and bottom page edges (page numbers, prices, barcodes) are filtered out; digits in the body text stay
-- **Chinese punctuation stays full-width**; it must not be turned half-width by NFKC
+- **Chinese punctuation stays full-width**; it must not be turned half-width by NFKC; the same goes for the ideographic space and full-width low line that make worksheet blanks (「（　　　）」, 「＿＿＿」, never collapsed), circled numbers ①–⑳, fractions such as ½ and ℃ (`pdf_service.KEEP_FULLWIDTH`, 2026-12-25)
 - Zhuyin symbols already in the source must display normally (not become ■) and must not be annotated again
 
 **How zhuyin is drawn**
