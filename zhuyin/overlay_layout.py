@@ -167,10 +167,12 @@ def _looks_blank(page) -> bool:
 
 
 def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
-                     options: LayoutOptions = None) -> dict:
+                     options: LayoutOptions = None, progress: Callable = None) -> dict:
     """Returns counts (output pages per kept source page), selected, total_pages, first_text, tables, regions,
     image_only (pages with pictures but no text, copied as they are) and blank (pages with neither, left out).
-    Raises ScannedPdfError when none of the selected pages has text."""
+    Raises ScannedPdfError when none of the selected pages has text.
+    progress(stage, done, total), if given, is told how far the work is: stage "read" (finding the text), then "write"."""
+    tick = progress or (lambda *a: None)
     register_fonts()
     opts = options or LayoutOptions()
     ts = Typesetter(painter, annotate, opts)
@@ -182,7 +184,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
         info.update(selected=selected, total_pages=len(doc))
         all_sizes = []
         per_page, tables_on = {}, {}
-        for no in selected:
+        for k, no in enumerate(selected):
+            tick("read", k, len(selected))
             blocks, tables, n_kept = _page_blocks(doc[no - 1])
             # a table is kept as it is, so text must not be written over it; a "table" that overlaps text we rewrite, or covers
             # much of the page, is a frame find_tables mistook for one (a slide's border, a box around the page) and is no obstacle
@@ -199,7 +202,9 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
         body = sorted(all_sizes)[len(all_sizes) // 2]
 
-        for no in selected:
+        tick("read", len(selected), len(selected))
+        for k, no in enumerate(selected):
+            tick("write", k, len(selected))
             page = doc[no - 1]
             W, H = page.rect.width, page.rect.height
             placed = per_page[no]
@@ -381,5 +386,6 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 p.show_pdf_page(p.rect, overlay, k)
             counts.append(n_out)
     out.save(out_path, garbage=3, deflate=True)
+    tick("write", len(info["selected"]), len(info["selected"]))
     info["counts"] = counts
     return info

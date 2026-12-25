@@ -141,26 +141,18 @@ function offerRanges(total, max) {
 }
 
 /* [2, 3, 4, 7] -> "2–4、7" */
-function pageRanges(list) {
-  const pages = [...list].sort((a, b) => a - b), parts = [];
-  for (let i = 0; i < pages.length; ) {
-    let j = i;
-    while (j + 1 < pages.length && pages[j + 1] === pages[j] + 1) j++;
-    parts.push(j > i ? `${pages[i]}–${pages[j]}` : `${pages[i]}`);
-    i = j + 1;
-  }
-  return parts.join("、");
-}
-
 function showResult(body) {
   show("status", false);
   const n = body.source_pages.length;
   $("result-text").textContent = `轉換完成，共 ${body.output_pages} 頁`;      // no thumbnail: the preview beside it already shows the result
   const notes = [];
-  if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
+  // what got no zhuyin, by kind only (no page numbers: the preview shows the pages; author's choice 2026-12-25)
+  const tables = !!body.notes.tables_kept_as_image, pictures = (body.notes.image_only_pages || []).length > 0;
+  if (tables && pictures) notes.push("表格、掃描檔或純圖片頁都不會加注音，其餘頁面已加好");
+  else if (pictures) notes.push("掃描檔或純圖片頁不會加注音，其餘頁面已加好");
+  else if (tables) notes.push("表格內的文字不會加注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
-  if (body.notes.blank_pages_skipped.length) notes.push(`第 ${body.notes.blank_pages_skipped.join("、")} 頁沒有內容，已略過`);
-  if ((body.notes.image_only_pages || []).length) notes.push(`第 ${pageRanges(body.notes.image_only_pages)} 頁是掃描檔或純圖片，沒有加注音\n其餘頁面已加好`);
+  if (body.notes.blank_pages_skipped.length) notes.push("空白頁已略過");
   const box = $("result-note");                           // one note per line, each broken only between clauses
   box.textContent = "";
   notes.flatMap((t) => t.split("\n")).forEach((t) => { const line = document.createElement("span"); line.className = "note-line"; setText(line, t); box.appendChild(line); });
@@ -488,18 +480,48 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
   show("status", true);
 
   const xhr = new XMLHttpRequest();
-  const qs = [pagesParam ? "pages=" + encodeURIComponent(pagesParam) : "", layoutQuery || ""].filter(Boolean).join("&");
+  const qs = [pagesParam ? "pages=" + encodeURIComponent(pagesParam) : "", layoutQuery || "", "progress=1"].filter(Boolean).join("&");
   xhr.open("POST", "/api/convert" + (qs ? "?" + qs : ""));
   xhr.setRequestHeader("Content-Type", "application/pdf");
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = Math.round(e.loaded / e.total * 100); text.textContent = `上傳中 ${bar.value}%`; } };
-  xhr.upload.onload = () => { bar.classList.add("indeterminate"); setText(text, "轉換中，通常需要 10 到 30 秒，請不要關閉頁面⋯"); };
+  xhr.upload.onload = () => { bar.classList.add("indeterminate"); setText(text, "轉換中，請不要關閉頁面⋯"); };
+  // Once the file has passed the checks the server streams JSON lines: progress page by page, then the answer itself.
+  // Finding the text ("read") is about a third of the work in 保留原頁 and about two thirds in the other layouts (they cut out
+  // the pictures while reading), writing the pages with zhuyin ("write") the rest (measured 2026-12-25).
+  const readShare = /(^|&)mode=keep(&|$)/.test(layoutQuery || "") || !/(^|&)mode=/.test(layoutQuery || "") ? 35 : 70;
+  const streamed = () => (xhr.getResponseHeader("Content-Type") || "").includes("ndjson");
+  let seen = 0, final = null;
+  const eat = () => {
+    const t = xhr.responseText;
+    let nl;
+    while ((nl = t.indexOf("\n", seen)) >= 0) {
+      const line = t.slice(seen, nl);
+      seen = nl + 1;
+      let m = null;
+      try { m = JSON.parse(line); } catch (e) { continue; }
+      if (m.progress) {
+        const { stage, done, total } = m.progress;
+        if (!total) continue;
+        const at = Math.min(done + 1, total);
+        bar.classList.remove("indeterminate");
+        if (stage === "write") { bar.value = Math.round(readShare + (100 - readShare) * done / total); setText(text, `正在加注音：第 ${at} / ${total} 頁`); }
+        else { bar.value = Math.round(readShare * (stage === "read" ? done : 0) / total); setText(text, `正在讀取頁面：第 ${at} / ${total} 頁`); }
+      } else if ("status" in m) final = m;
+    }
+  };
+  xhr.onprogress = () => { if (streamed()) eat(); };
   xhr.onerror = () => showError({ message: "網路連線中斷了，請檢查網路後再試一次" });
   xhr.onload = () => {
     $("go").dataset.busy = "0";
-    let resp = null;
-    try { resp = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
+    let resp = null, status = xhr.status;
+    if (streamed()) {
+      eat();
+      if (final) { resp = final.body; status = final.status; } else status = 0;    // the stream broke off before the answer
+    } else {
+      try { resp = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
+    }
     if (resp && (resp.request_id || (resp.error && resp.error.request_id))) lastRequestId = resp.request_id || resp.error.request_id;
-    if (xhr.status === 200 && resp) {
+    if (status === 200 && resp && !resp.error) {
       if (pageMap) {   // the server saw the sliced small file (pages 1..k); map back to the original page numbers
         const orig = (p) => pageMap[p - 1];
         resp.source_pages = resp.source_pages.map(orig);

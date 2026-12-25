@@ -45,7 +45,15 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
         conn.send(("validated", {"total_pages": total, "selected": len(selected)}))
         if conn.recv() != "go":
             return
-        conn.send(("ok", convert_pdf(in_path, out_path, pages, options, mode)))
+        last = [0.0]
+
+        def progress(stage, done, total):              # at most a few messages a second: the parent passes them on to the page
+            now = time.monotonic()
+            if done >= total or now - last[0] >= 0.15:
+                last[0] = now
+                conn.send(("progress", stage, done, total))
+
+        conn.send(("ok", convert_pdf(in_path, out_path, pages, options, mode, progress)))
     except PageSelectionError as e:
         conn.send(("error", e.code, str(e), e.details))
     except ScannedPdfError as e:
@@ -75,7 +83,7 @@ def _recv(parent, proc, deadline: float):
 
 def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,
                    start_method: str, on_validated: Callable[[dict], None], options: Optional[LayoutOptions] = None,
-                   mode: str = "keep") -> dict:
+                   mode: str = "keep", on_progress: Optional[Callable[[str, int, int], None]] = None) -> dict:
     ctx = mp.get_context(start_method)
     parent, child = ctx.Pipe()
     proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages, options, mode), daemon=True)
@@ -86,7 +94,12 @@ def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout
         msg = _recv(parent, proc, start + validate_timeout)
         on_validated(msg[1])                          # e.g. spend daily quota; raises if over the limit
         parent.send("go")
-        return _recv(parent, proc, start + timeout)[1]
+        while True:
+            msg = _recv(parent, proc, start + timeout)
+            if msg[0] != "progress":
+                return msg[1]
+            if on_progress:
+                on_progress(msg[1], msg[2], msg[3])
     finally:
         parent.close()
         if proc.is_alive():

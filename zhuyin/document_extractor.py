@@ -400,10 +400,11 @@ def _bordered_tables(page) -> List[tuple]:
 
 
 def extract_document(path: str, log: Optional[list] = None, pages: Optional[str] = None,
-                     info: Optional[dict] = None) -> List[PageContent]:
+                     info: Optional[dict] = None, progress=None) -> List[PageContent]:
     """Return the page contents in output order.
     pages: source PDF page numbers to convert (e.g. "1-5, 8"); None means all (limit: see page_selection.MAX_PAGES).
     If log is given, every fallback region kept as an image (bordered tables included) is recorded in it."""
+    tick = progress or (lambda *a: None)
     result: List[PageContent] = []
     with fitz.open(path) as doc:
         if doc.is_encrypted:
@@ -415,6 +416,7 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
         for n, page in enumerate(doc):
             if (n + 1) not in selected:
                 continue
+            tick("read", sum(1 for p in selected if p <= n), len(selected))
             W, H = page.rect.width, page.rect.height
             mid = W / 2
             raw = _text_blocks(page)

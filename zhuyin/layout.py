@@ -209,7 +209,7 @@ class Typesetter:
             pages[-1].insert(0, pages[-2].pop())
         return pages
 
-    def render(self, pages: List[PageContent], out_path: str) -> List[int]:
+    def render(self, pages: List[PageContent], out_path: str, progress=None) -> List[int]:
         """Return how many output pages each source page produced; when text-only pages are merged the group's pages are counted on its first source page."""
         register_fonts()
         body = body_font_size(pages)
@@ -220,7 +220,10 @@ class Typesetter:
         c = canvas.Canvas(out_path, pagesize=A4)
         counts = [0] * len(pages)
 
-        for pc, first in merge_text_pages(pages):
+        groups = list(merge_text_pages(pages))
+        for gi, (pc, first) in enumerate(groups):
+            if progress:
+                progress("write", gi, len(groups))
             lines = self._lines(pc.flow if pc.flow is not None else pc.texts, body, content_w, pc.width, avail)
             text_h = sum(l.height for l in lines)
 
@@ -268,6 +271,8 @@ class Typesetter:
             counts[first] = len(chunks)
             c.showPage()
         c.save()
+        if progress:
+            progress("write", len(groups), len(groups))
         return counts
 
     def _draw_lines(self, c, lines: List[Line], y: float, content_w: float) -> None:

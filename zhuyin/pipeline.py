@@ -11,13 +11,14 @@ MODES = ("keep", "reflow", "text")   # keep: the original page with zhuyin writt
 
 
 def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None,
-                mode: str = "keep") -> dict:
+                mode: str = "keep", progress=None) -> dict:
     """Uploaded PDF -> PDF with zhuyin (re-laid-out, images kept).
     pages: page numbers of the source PDF to convert, e.g. "1-5, 8, 10-12"; None means all (at most 30 selected pages, otherwise PageSelectionError is raised).
+    progress(stage, done, total), if given, hears how far the work is: "read" pages, then "write" pages.
     Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages, pages that are only a picture)."""
     annotate = lambda text: get_pinyin([text])[0]
     if mode == "keep":
-        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options)
+        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options, progress)
         return {
             "status": "success",
             "preview": r["first_text"][:PREVIEW_CHARS],
@@ -33,7 +34,9 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
             },
         }
     info, log = {}, []
-    content = extract_document(input_path, log=log, pages=pages, info=info)   # scanned files raise ScannedPdfError
+    content = extract_document(input_path, log=log, pages=pages, info=info, progress=progress)   # scanned files raise ScannedPdfError
+    if progress:
+        progress("read", len(info["selected_pages"]), len(info["selected_pages"]))
     with_text = {pc.src_no for pc in content if pc.texts}
     # source pages that carry a picture but no text (scans, pure images): copied as pictures without zhuyin (left out in the text-only mode)
     image_only = sorted({pc.src_no for pc in content if pc.images and not pc.texts and pc.flow is None} - with_text)
@@ -42,7 +45,7 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
         for pc in content:
             pc.images = []
         content = [pc for pc in content if pc.texts or pc.flow]
-    counts = Typesetter(StackedZhuyinPainter(), annotate, options).render(content, output_path)
+    counts = Typesetter(StackedZhuyinPainter(), annotate, options).render(content, output_path, progress)
     first = next(t for p in content for t in p.texts)
     return {
         "status": "success",

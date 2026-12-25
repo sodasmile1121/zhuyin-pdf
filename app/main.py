@@ -22,7 +22,7 @@ import html as html_lib
 
 import fitz
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
@@ -159,7 +159,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.post("/api/convert")
     async def convert(request: Request, pages: Optional[str] = None, font_pt: Optional[str] = None,
                       line_height: Optional[str] = None, char_gap: Optional[str] = None, mode: Optional[str] = None,
-                      backing: Optional[str] = None):
+                      backing: Optional[str] = None, progress: Optional[str] = None):
+        """progress=1: once the file has passed the checks, the answer is a stream of JSON lines ({"progress": {...}} while the
+        pages are worked on, then {"status": ..., "body": ...} with what the plain answer would have been). Anything refused
+        before that (size, not a PDF, a bad page selection, the daily limit ...) is answered the plain way, with its status."""
         started = time.monotonic()
         trace = (request.headers.get("x-cloud-trace-context") or "").split("/")[0] or None
         request_id = secrets.token_hex(4)                       # 8 random characters, unrelated to the file contents or the user
@@ -185,6 +188,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return fail("file_too_large", f"檔案超過 {cfg.max_file_mb} MB，請勾選「只轉換部分頁面」或先壓縮 PDF", 413)
 
         tmp = tempfile.mkdtemp(prefix="zhuyin_")
+        streaming = False                                       # once streaming, the stream cleans up after itself
         try:
             in_path, out_path = os.path.join(tmp, "in.pdf"), os.path.join(tmp, "out.pdf")
             size, head = 0, b""
@@ -204,62 +208,126 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 await asyncio.wait_for(slots.acquire(), timeout=cfg.busy_wait_sec)
             except asyncio.TimeoutError:
                 return fail("busy", "目前使用的人比較多，請過一分鐘再試一次", 503)
+            ip = _client_ip(request, cfg.trust_proxy_header)
+            loop = asyncio.get_running_loop()
+            events: asyncio.Queue = asyncio.Queue()
+
+            def on_validated(info: dict) -> None:
+                fields.update(total_pages=info["total_pages"], pages_selected=info["selected"])
+                limiter.consume(ip)                             # spend quota only after validation passes
+                loop.call_soon_threadsafe(events.put_nowait, ("validated",))
+
+            def on_progress(stage: str, done: int, total: int) -> None:
+                loop.call_soon_threadsafe(events.put_nowait, ("progress", stage, done, total))
+
             try:
-                ip = _client_ip(request, cfg.trust_proxy_header)
-
-                def on_validated(info: dict) -> None:
-                    fields.update(total_pages=info["total_pages"], pages_selected=info["selected"])
-                    limiter.consume(ip)                         # spend quota only after validation passes
-
-                result = await asyncio.to_thread(
+                task = asyncio.ensure_future(asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated,
-                    options=layout_opts, mode=mode)
-            except RateLimited as e:
-                resets = e.resets_at.isoformat()
-                msg = ("今天的免費次數用完了，請明天再來" if e.scope == "ip"
-                       else "今天的服務量已經到上限，請明天再來")
-                return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
-            except ConvertError as e:
-                if e.code == "scanned_pdf":                      # not a real conversion: don't charge the daily quota
-                    try:
-                        await asyncio.to_thread(limiter.refund, ip)
-                    except Exception:
-                        pass                                    # a failed refund must not hide the real error
-                return fail(e.code, e.message, e.status, e.details)
-            finally:
+                    options=layout_opts, mode=mode, on_progress=on_progress if progress == "1" else None))
+            except BaseException:
                 slots.release()
+                raise
+            task.add_done_callback(lambda _t: slots.release())  # the slot is freed when the work ends, even if the page went away
 
-            with open(out_path, "rb") as f:
-                data = f.read()
-            thumb = None
-            try:                                           # thumbnail of the first output page (rendered by the backend; the web page never re-lays-out zhuyin)
-                with fitz.open(out_path) as out_doc:
-                    thumb = out_doc[0].get_pixmap(dpi=THUMB_DPI, alpha=False).tobytes("jpeg", jpg_quality=80)
-            except Exception:
-                thumb = None                               # a failed thumbnail doesn't affect the conversion result
-            rid = await asyncio.to_thread(storage.save, data, thumb)
-            expires_at = await asyncio.to_thread(storage.expires_at, rid)
-            notes = result["notes"]
-            fields.update(result="success", output_pages=result["output_pages"], output_bytes=len(data),
-                          tables=notes["tables_kept_as_image"], kept_as_image=notes["regions_kept_as_image"],
-                          duration_ms=int((time.monotonic() - started) * 1000))
-            log_event("INFO", **fields)
-            return JSONResponse({
-                "request_id": request_id,
-                "id": rid,
-                "download_url": f"/api/download/{rid}",
-                "thumbnail_url": f"/api/thumbnail/{rid}" if thumb else None,
-                "expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
-                "total_pages": result["total_pages"],
-                "source_pages": result["source_pages"],
-                "output_pages": result["output_pages"],
-                "notes": notes,
-            }, headers={"Cache-Control": "no-store"})
+            async def finish():
+                """The answer once the work has ended: the result, or the error it ended with."""
+                try:
+                    result = await task
+                except RateLimited as e:
+                    resets = e.resets_at.isoformat()
+                    msg = ("今天的免費次數用完了，請明天再來" if e.scope == "ip"
+                           else "今天的服務量已經到上限，請明天再來")
+                    return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
+                except ConvertError as e:
+                    if e.code == "scanned_pdf":                  # not a real conversion: don't charge the daily quota
+                        try:
+                            await asyncio.to_thread(limiter.refund, ip)
+                        except Exception:
+                            pass                                # a failed refund must not hide the real error
+                    return fail(e.code, e.message, e.status, e.details)
+                except Exception:
+                    return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
+                try:
+                    with open(out_path, "rb") as f:
+                        data = f.read()
+                    thumb = None
+                    try:                                   # thumbnail of the first output page (rendered by the backend; the web page never re-lays-out zhuyin)
+                        with fitz.open(out_path) as out_doc:
+                            thumb = out_doc[0].get_pixmap(dpi=THUMB_DPI, alpha=False).tobytes("jpeg", jpg_quality=80)
+                    except Exception:
+                        thumb = None                       # a failed thumbnail doesn't affect the conversion result
+                    rid = await asyncio.to_thread(storage.save, data, thumb)
+                    expires_at = await asyncio.to_thread(storage.expires_at, rid)
+                except Exception:
+                    return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
+                notes = result["notes"]
+                fields.update(result="success", output_pages=result["output_pages"], output_bytes=len(data),
+                              tables=notes["tables_kept_as_image"], kept_as_image=notes["regions_kept_as_image"],
+                              duration_ms=int((time.monotonic() - started) * 1000))
+                log_event("INFO", **fields)
+                return JSONResponse({
+                    "request_id": request_id,
+                    "id": rid,
+                    "download_url": f"/api/download/{rid}",
+                    "thumbnail_url": f"/api/thumbnail/{rid}" if thumb else None,
+                    "expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
+                    "total_pages": result["total_pages"],
+                    "source_pages": result["source_pages"],
+                    "output_pages": result["output_pages"],
+                    "notes": notes,
+                }, headers={"Cache-Control": "no-store"})
+
+            async def next_event():
+                """The next event, or None once the work has ended and nothing is waiting."""
+                while True:
+                    if not events.empty():
+                        return events.get_nowait()
+                    if task.done():
+                        return None
+                    getter = asyncio.ensure_future(events.get())
+                    await asyncio.wait({task, getter}, return_when=asyncio.FIRST_COMPLETED)
+                    if getter.done():
+                        return getter.result()
+                    getter.cancel()
+
+            if progress != "1":
+                return await finish()
+            # wait until the file has passed the checks (or the work ended early): anything refused so far keeps its plain answer
+            while True:
+                ev = await next_event()
+                if ev is None:
+                    return await finish()
+                if ev[0] == "validated":
+                    break
+
+            async def stream():
+                done_ok = False
+                try:
+                    yield json.dumps({"progress": {"stage": "start", "done": 0, "total": fields.get("pages_selected", 0)}}) + "\n"
+                    while True:
+                        ev = await next_event()
+                        if ev is None:
+                            break
+                        if ev[0] == "progress":
+                            yield json.dumps({"progress": {"stage": ev[1], "done": ev[2], "total": ev[3]}}) + "\n"
+                    resp = await finish()
+                    done_ok = True
+                    yield json.dumps({"status": resp.status_code, "body": json.loads(resp.body)}, ensure_ascii=False) + "\n"
+                finally:
+                    if done_ok or task.done():
+                        shutil.rmtree(tmp, ignore_errors=True)
+                    else:                                   # the page went away mid-way: clean up when the work ends
+                        task.add_done_callback(lambda _t: shutil.rmtree(tmp, ignore_errors=True))
+
+            streaming = True
+            return StreamingResponse(stream(), media_type="application/x-ndjson",
+                                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
         except Exception:
             return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            if not streaming:
+                shutil.rmtree(tmp, ignore_errors=True)
 
     preview_hits: dict = {}
 

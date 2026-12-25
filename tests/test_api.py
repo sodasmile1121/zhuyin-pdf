@@ -1,4 +1,5 @@
 """Tests for the FastAPI service (TestClient): success flow, error codes, rate limits, timeouts, downloads."""
+import json
 import os
 import re
 import tempfile
@@ -343,3 +344,41 @@ class TestFeedback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProgress(ApiTest):
+    """progress=1: after the checks the answer streams page progress, then the answer itself; earlier refusals stay plain."""
+
+    def lines(self, r):
+        return [json.loads(l) for l in r.text.splitlines() if l.strip()]
+
+    def test_streams_progress_then_result(self):
+        for mode in ("keep", "reflow"):
+            r = self.client.post(f"/api/convert?progress=1&mode={mode}", content=make_pdf(4), headers=PDF)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("ndjson", r.headers["content-type"])
+            lines = self.lines(r)
+            progress = [l["progress"] for l in lines if "progress" in l]
+            self.assertTrue(any(p["stage"] == "read" for p in progress) and any(p["stage"] == "write" for p in progress), progress)
+            self.assertEqual(progress[0]["stage"], "start")
+            final = lines[-1]
+            self.assertEqual(final["status"], 200)
+            self.assertEqual(self.client.get(final["body"]["download_url"]).status_code, 200)
+
+    def test_refusals_before_the_checks_pass_are_plain(self):
+        r = self.client.post("/api/convert?progress=1", content=make_encrypted(), headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (400, "encrypted"))
+        r = self.client.post("/api/convert?progress=1&pages=9", content=make_pdf(2), headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (422, "page_selection_invalid"))
+
+    def test_error_after_the_checks_comes_in_the_stream(self):
+        r = self.client.post("/api/convert?progress=1", content=make_scanned(), headers=PDF)
+        self.assertEqual(r.status_code, 200)
+        final = self.lines(r)[-1]
+        self.assertEqual((final["status"], final["body"]["error"]["code"]), (422, "scanned_pdf"))
+
+    def test_without_progress_the_answer_is_unchanged(self):
+        r = self.post(make_pdf(2))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("application/json", r.headers["content-type"])
+        self.assertIn("download_url", r.json())
