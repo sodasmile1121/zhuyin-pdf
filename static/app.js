@@ -143,10 +143,8 @@ function pageRanges(list) {
 
 function showResult(body) {
   show("status", false);
-  const thumb = $("thumb");
-  if (body.thumbnail_url) { thumb.src = body.thumbnail_url; thumb.hidden = false; } else { thumb.hidden = true; }
   const n = body.source_pages.length;
-  $("result-text").textContent = `轉換了原檔的 ${n} 頁，輸出共 ${body.output_pages} 頁`;
+  $("result-text").textContent = `轉換完成，共 ${body.output_pages} 頁`;      // no thumbnail: the preview beside it already shows the result
   const notes = [];
   if (body.notes.tables_kept_as_image) notes.push("表格保留原樣，表格裡的字沒有注音");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");

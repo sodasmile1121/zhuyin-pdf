@@ -134,7 +134,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .check input:focus-visible + .check-box { outline: 3px solid rgba(62, 107, 85, .35); outline-offset: 2px; }
 .check small { display: block; color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .pages-box { padding: 14px 16px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--amber-line); }
-.pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #thumb[hidden], #result-note[hidden] { display: none; }
+.pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #result-note[hidden] { display: none; }
 .modes { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .modes legend { padding: 0; margin-bottom: 8px; }
 .mode { position: relative; cursor: pointer; }
@@ -213,16 +213,12 @@ progress.indeterminate::-webkit-progress-value { width: 40% !important; animatio
 .error-body { min-width: 0; }
 .link-btn { margin-top: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid currentColor; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .link-btn:disabled { opacity: .7; cursor: default; }
-.result { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 18px; border-radius: 12px; background: var(--green-soft); border: 1px solid var(--line); }
-.thumb { border-radius: 6px; flex: none; width: 150px; max-width: 38%; height: auto; border: 1px solid var(--line); background: #fff; }
-.result-body { flex: 1; }
-.result-title { font-family: var(--serif); font-size: 1.3rem; font-weight: 700; color: var(--green-dark); }
-.result-text { color: var(--muted); font-size: .92rem; margin: 2px 0 6px; }
-.result-note { white-space: pre-line; display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 8px; }
-.result .btn { margin-top: 8px; }
-.result-foot { flex: 0 0 100%; text-align: center; padding-top: 12px; border-top: 1px solid var(--line); }
+/* Result: one line, the download button, the polyphone reminder right under it (no box, no thumbnail: the preview shows the result) */
+.result { display: grid; gap: 8px; text-align: center; }
+.result-text { font-weight: 700; color: var(--green-dark); font-size: 1.05rem; }
+.result-note { white-space: pre-line; justify-self: center; width: fit-content; max-width: 100%; font-size: .85rem; color: #6d530c; background: var(--amber-soft); border: 1px solid var(--amber-line); padding: 3px 10px; border-radius: 8px; }
 .result-warn { font-weight: 500; color: #6d530c; font-size: .92rem; }
-.result-small { margin-top: 2px; font-size: .82rem; color: var(--muted); }
+.result-small { font-size: .8rem; color: var(--muted); margin-top: -6px; }
 @media (min-width: 561px) { .result-warn, .result-small { white-space: nowrap; } }
 
 /* Footer */
@@ -310,10 +306,6 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
   main { padding-top: 28px; padding-bottom: 88px; }      /* room so the floating feedback button doesn't cover the footer text */
   .logo-in { font-size: 1.9rem; padding: 8px 14px 10px; }
   .card { padding: 16px; }
-  .result { flex-direction: column; flex-wrap: nowrap; text-align: center; }      /* a wrapping column would push the notes into a second column on the right */
-  .result-foot { flex: none; width: 100%; }
-  .thumb { width: 180px; max-width: 70%; }
-  .result-note { margin-left: auto; margin-right: auto; }
   /* error and status messages: scaled so the longest clause (about 16 characters) fits one line; messages break only between clauses */
   .error p { font-size: clamp(11.5px, calc((100vw - 138px) / 16), 15px); }
   .status-line { font-size: clamp(11.5px, calc((100vw - 134px) / 16), 15px); }
