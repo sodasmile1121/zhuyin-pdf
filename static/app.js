@@ -77,6 +77,12 @@ function setFile(f) {
     setText($("file-hint"), `檔案大小上限 ${MAX_MB} MB`);
   } else {
     $("file-label").textContent = f.name;
+  }
+  // A new file starts afresh: the page selection belonged to the previous one (it may have been ticked for a long or big file)
+  $("partial").checked = false;
+  $("pages").value = "";
+  $("chips").textContent = "";
+  if (f) {
     setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB．按一下可以換檔案`);
     if (f.size > MAX_MB * 1048576) {      // big file: upload only the pages the user selected
       setText($("file-hint"), `${(f.size / 1048576).toFixed(1)} MB，超過 ${MAX_MB} MB，請在下面選要轉換的頁碼`);
@@ -112,21 +118,25 @@ function showError(err) {
   show("error", true);
   track("convert_fail", { reason: err.code || "client" });
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
-    $("partial").checked = true;                          // over the limit: tick "convert only some pages" automatically and offer options
-    const total = err.details.total_pages, max = err.details.max_pages || MAX_PAGES;
-    const chips = $("chips");
-    chips.textContent = "";
-    for (let a = 1; a <= total; a += max) {
-      const b = Math.min(a + max - 1, total);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = `第 ${a}–${b} 頁`;
-      btn.addEventListener("click", () => { $("pages").value = `${a}-${b}`; refresh(); });
-      chips.appendChild(btn);
-    }
+    offerRanges(err.details.total_pages, err.details.max_pages || MAX_PAGES);
     $("pages").focus();
   }
   refresh();
+}
+
+/* Over the page limit: tick "convert only some pages" automatically and offer ranges such as 第 1–30 頁 */
+function offerRanges(total, max) {
+  $("partial").checked = true;
+  const chips = $("chips");
+  chips.textContent = "";
+  for (let a = 1; a <= total; a += max) {
+    const b = Math.min(a + max - 1, total);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `第 ${a}–${b} 頁`;
+    btn.addEventListener("click", () => { $("pages").value = `${a}-${b}`; refresh(); });
+    chips.appendChild(btn);
+  }
 }
 
 /* [2, 3, 4, 7] -> "2–4、7" */
@@ -256,7 +266,10 @@ function pvReset() {           // a new file was chosen
   $("pv-pane").classList.toggle("idle", !chosen);       // no file yet: no page arrows, backing switch or layout settings to play with
   $("set-pane").classList.toggle("idle", !chosen);
   pvNav();
-  if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
+  if (chosen) pvLoad().then(() => {             // read the page count right away: page numbers past the end are caught before converting,
+    if (pv.total > MAX_PAGES) offerRanges(pv.total, MAX_PAGES);   // and a long file gets its ranges at once (a big one too)
+    refresh();
+  }, () => {});
   if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
 }
 function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
