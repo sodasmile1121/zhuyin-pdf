@@ -40,6 +40,8 @@ function refresh() {
   let pagesOk = true, pagesWhy = "";
   if (partial) {
     const r = checkPagesFormat(input.value);
+    const beyond = r.ok && pv.total ? r.list.find((p) => p > pv.total) : 0;    // the page count is known once the file has been read in the browser
+    if (beyond) Object.assign(r, { ok: false, msg: `頁碼超出範圍：這份 PDF 只有 ${pv.total} 頁，但你選了第 ${beyond} 頁` });
     pagesOk = r.ok;
     pagesWhy = r.ok ? "" : (r.empty ? "請輸入要轉換的頁碼" : r.msg);
     const showErr = !r.ok && !r.empty;
@@ -223,8 +225,8 @@ function pvSelected() {
   if (!$("partial").checked) return null;
   const r = checkPagesFormat($("pages").value);
   if (!r.ok) return null;
-  const list = pv.total ? r.list.filter((p) => p <= pv.total) : r.list;
-  return list.length ? list : null;
+  if (pv.total && r.list.some((p) => p > pv.total)) return null;      // a page past the end makes the selection invalid: preview the whole file
+  return r.list.length ? r.list : null;
 }
 function pvCurrent() { return Math.floor(Number($("pv-page").value)) || pv.page; }
 function pvNav() {
@@ -250,24 +252,33 @@ function pvReset() {           // a new file was chosen
   $("pv-img").hidden = true;
   pvNote(chosen ? "調整下面的數字，這裡會顯示效果" : "先選好 PDF，這裡就會顯示預覽");
   pvNav();
+  if (chosen) pvLoad().then(refresh, () => {});   // read the page count right away, so page numbers past the end are caught before converting
   if (chosen && $("opts").open) pvSchedule(0);
 }
 function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
 
-async function pvLoad() {      // load the chosen PDF once in the browser (pdf-lib), only to cut single pages out of it
+async function pvLoad() {      // load the chosen PDF once in the browser (pdf-lib), to count its pages and cut single pages out of it
   if (pv.doc && pv.file === chosen) return pv.doc;
-  await loadPdfLib();
-  try {
-    pv.doc = await window.PDFLib.PDFDocument.load(new Uint8Array(await chosen.arrayBuffer()));
-  } catch (e) {
-    throw { message: /encrypt/i.test(String(e && e.message)) ? "這份 PDF 有密碼保護，請先解除密碼再上傳" : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
-  }
-  let count = 0;
-  try { count = pv.doc.getPageCount(); } catch (e) { count = 0; }      // a damaged file can load as an empty shell
-  if (!count) { pv.doc = null; throw { message: "這個檔案打不開，可能不是 PDF 或已經損壞" }; }
-  pv.file = chosen; pv.total = count;
-  pvNav();
-  return pv.doc;
+  if (pv.loading && pv.loadingFor === chosen) return pv.loading;          // already being read (the page count and the preview share one load)
+  const f = chosen;
+  pv.loadingFor = f;
+  pv.loading = (async () => {
+    await loadPdfLib();
+    let doc;
+    try {
+      doc = await window.PDFLib.PDFDocument.load(new Uint8Array(await f.arrayBuffer()));
+    } catch (e) {
+      throw { message: /encrypt/i.test(String(e && e.message)) ? "這份 PDF 有密碼保護，請先解除密碼再上傳" : "這個檔案在瀏覽器裡打不開，沒辦法預覽" };
+    }
+    let count = 0;
+    try { count = doc.getPageCount(); } catch (e) { count = 0; }      // a damaged file can load as an empty shell
+    if (!count) throw { message: "這個檔案打不開，可能不是 PDF 或已經損壞" };
+    if (chosen !== f) throw { message: "" };                         // another file was chosen meanwhile
+    pv.doc = doc; pv.file = f; pv.total = count;
+    pvNav();
+    return doc;
+  })();
+  try { return await pv.loading; } finally { if (pv.loadingFor === f) pv.loading = null; }
 }
 
 async function pvRender() {
