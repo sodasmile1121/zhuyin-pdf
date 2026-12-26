@@ -162,6 +162,15 @@ def _needs_backing(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
     return mean < LIGHT_MIN or std > CALM_MAX
 
 
+def _dark(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
+    """True when the background under rect is dark (black text on it could not be read)."""
+    k = BUSY_DPI / 72.0
+    x0, x1 = max(0, int(rect.x0 * k)), min(sample.width, int(rect.x1 * k) + 1)
+    y0, y1 = max(0, int(rect.y0 * k)), min(sample.height, int(rect.y1 * k) + 1)
+    vals = [sample.samples[y * sample.width + x] for y in range(y0, y1) for x in range(x0, x1)]
+    return bool(vals) and sum(vals) / len(vals) < 110
+
+
 def _line_text(ln) -> str:
     """The characters of the original text that a broken line holds (tokens keep the original characters)."""
     return "".join(t.text for t in ln)
@@ -401,7 +410,9 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     box_h = sum(h for _, h in lines) + 2 * PAD - size * 0.25
                     # Backing only where the text lands on a dark or busy part of the background (author's choice 2026-12-25);
                     # on a light, calm part (sky, wall, margin) the text sits straight on the page like the original text did
-                    if opts.backing and _needs_backing(sample, fitz.Rect(bx, y0, bx + box_w, y0 + box_h)):
+                    # (on a scan the text may have stood on a dark band: black text there always gets the backing)
+                    under = fitz.Rect(bx, y0, bx + box_w, y0 + box_h)
+                    if _needs_backing(sample, under) and (opts.backing or (scan is not None and _dark(sample, under))):
                         c.setFillColor(colors.white)
                         c.setFillAlpha(BACKING_ALPHA)
                         c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)

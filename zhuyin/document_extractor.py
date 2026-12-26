@@ -450,8 +450,8 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             W, H = page.rect.width, page.rect.height
             mid = W / 2
             if scans and (n + 1) in scans:
-                from zhuyin.scan_ocr import BOPOMOFO, text_dict
-                raw = _text_blocks(page, text_dict([ln for ln in scans[n + 1] if not BOPOMOFO.search(ln["text"])]))
+                from zhuyin.scan_ocr import has_zhuyin, text_dict
+                raw = _text_blocks(page, text_dict([ln for ln in scans[n + 1] if not has_zhuyin([ln])]))
             else:
                 raw = _text_blocks(page)
             table_rects = _bordered_tables(page)

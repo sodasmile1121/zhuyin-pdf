@@ -292,3 +292,21 @@ def test_widely_spaced_lines_of_one_paragraph_come_back_together():
     p.insert_text((60, 140), "朋友。", fontname="china-t", fontsize=14)      # the paragraph's last line, double spaced
     blocks = so.text_dict(_lines_for(doc)[1])["blocks"]
     assert len(blocks) == 1 and len(blocks[0]["lines"]) == 2
+
+
+def test_specks_read_as_tone_marks_are_dropped_and_real_zhuyin_is_recognised():
+    assert so._ocr_noise("˙化碳變成") == "化碳變成"                     # a speck the service read as the neutral-tone dot
+    assert so._ocr_noise("這是ㄧ本書") == "這是一本書"                    # ㄧ alone among characters is 一
+    assert so._ocr_noise("（ㄓㄤˇ／ㄔㄤˊ）") == "（ㄓㄤˇ／ㄔㄤˊ）"
+    assert not so.has_zhuyin([{"text": "化碳變成"}]) and so.has_zhuyin([{"text": "小熊長（ㄓㄤˇ／ㄔㄤˊ）"}])
+
+
+def test_text_on_a_dark_band_is_written_back_on_a_white_backing():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.draw_rect(fitz.Rect(0, 600, 595, 760), color=None, fill=(0.15, 0.18, 0.3))
+    p.insert_text((60, 680), SENT, fontname="china-t", fontsize=14, color=(1, 1, 1))
+    lines = _lines_for(doc)
+    r, out = _convert(_scan_of(doc), lines, "keep")
+    assert "小熊撐著" in han(out[0].get_text())
+    assert any(d.get("fill") and min(d["fill"]) > 0.95 for d in out[0].get_drawings())      # the backing

@@ -21,6 +21,26 @@ GLYPH_HEIGHT = 0.9             # a Han character's ink is about this share of it
 PARALLEL = 6                   # pages sent to the recognition service at the same time
 
 BOPOMOFO = re.compile(r"[ㄅ-ㄯㆠ-ㆿˊˇˋ˙]")
+ZY_LETTER = re.compile(r"[ㄅ-ㄩㆠ-ㆿ]")
+TONES = "ˊˇˋ˙"
+
+
+def _ocr_noise(text: str) -> str:
+    """A tone mark with no zhuyin letter beside it is a speck read as one; a lone ㄧ among characters is 一."""
+    letters = ZY_LETTER.findall(text)
+    if len(letters) == 1 and letters[0] == "ㄧ":
+        text = text.replace("ㄧ", "一")
+    out = []
+    for i, c in enumerate(text):
+        if c in TONES and not ((i > 0 and ZY_LETTER.match(text[i - 1])) or (i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))):
+            continue
+        out.append(c)
+    return "".join(out)
+
+
+def has_zhuyin(lines) -> bool:
+    """Text that already carries zhuyin (a zhuyin worksheet, a textbook page): at least two zhuyin letters."""
+    return sum(len(ZY_LETTER.findall(l["text"])) for l in lines) >= 2
 HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 OPENING = "（(「『【〈《"
 CLOSING = "）)」』】〉》"
@@ -179,7 +199,7 @@ def _line(chars: list, block_id: int, para_id: int) -> Optional[dict]:
         text += c
         prev = b or prev
     bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
-    return {"text": text.strip(" "), "bbox": bbox, "char_h": h, "block": block_id, "para": para_id,
+    return {"text": _ocr_noise(text.strip(" ")), "bbox": bbox, "char_h": h, "block": block_id, "para": para_id,
             "chars": [(c, b) for c, b in chars if c != " "]}
 
 
@@ -343,7 +363,7 @@ def text_dict(lines: List[dict]) -> dict:
 LAYOUT_DPI = 36             # 2 pt per pixel: enough to find pictures, lines and frames
 INK_LEVEL = 24              # difference from the paper colour (in any of R, G, B) above which a pixel is ink, not paper
 EDGE_BAND = 18              # ink entirely this close to the edge of a scan (pt) is the scanner's edge, not the page
-BUSY_SHARE = 0.08           # a paragraph whose surroundings are more than this share ink sits on a picture: left as it is
+BUSY_SHARE = 0.2           # more than this share of the ring around a paragraph off its median colour: it sits on a picture
 TABLE_DENSITY = 0.3         # a frame of thin lines (little ink for its size: a solid drawing has far more) ...
 TABLE_MIN_LINES = 2         # ... around at least this many lines of text is a table: left as it is, like bordered tables
 
@@ -386,8 +406,9 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         return (max(0, int(r[0] * k) - 1), max(0, int(r[1] * k) - 1), min(w - 1, int(r[2] * k) + 1), min(h - 1, int(r[3] * k) + 1))
     mask = Image.new("L", (w, h), 0)
     draw = ImageDraw.Draw(mask)
-    for ln in lines:
-        draw.rectangle(cell(ln["bbox"]), fill=255)
+    for ln in lines:                                 # with a margin: a bold copy's strokes spill a little past the boxes
+        m = 0.3 * ln["char_h"]
+        draw.rectangle(cell((ln["bbox"][0] - m, ln["bbox"][1] - m, ln["bbox"][2] + m, ln["bbox"][3] + m)), fill=255)
     text_mask = bytearray(v // 255 for v in mask.tobytes())
     # ink: what differs clearly from the paper, found at twice the resolution and thickened a little before scaling down,
     # so a thin, faint line (a table's grid on a rough scan) is not lost
@@ -421,7 +442,7 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
                         if ink[j] and not seen[j]:
                             seen[j] = 1
                             q.append(j)
-        if n >= 3 or max(x1 - x0, y1 - y0) >= 6:       # specks of scanner noise don't count
+        if n >= 8 or max(x1 - x0, y1 - y0) >= 3:       # specks of scanner or photocopier noise (a few pt) don't count
             for i in members:
                 label[i] = len(pieces)
             pieces.append([x0, y0, x1, y1, n])
@@ -448,9 +469,13 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     # the scanner's edge (a shadow, the strip a tilted page leaves) is not part of the page
     edge = int(EDGE_BAND * k)
     on_edge = lambda g: g[2] <= edge or g[0] >= w - 1 - edge or g[3] <= edge or g[1] >= h - 1 - edge
-    groups = [g for g in merged.values() if not on_edge(g)]
+    # a sparse frame touching the paper's edge is the scanner's or copier's edge (a dark strip, the corners a straightened
+    # page shows), never a table or a frame: those sit inside the margins (a picture to the edge is solid and stays)
+    touches = lambda g: g[0] <= 1 or g[1] <= 1 or g[2] >= w - 2 or g[3] >= h - 2
+    junk = lambda g: on_edge(g) or (touches(g) and _thin_frame(g))
+    groups = [g for g in merged.values() if not junk(g)]
     # pixels of drawings and pictures: what says text sits "on a picture" (lines, frames and the page edge don't count)
-    solid_roots = {root for root, g in merged.items() if not on_edge(g) and not _thin_frame(g) and min(g[2] - g[0], g[3] - g[1]) > 3}
+    solid_roots = {root for root, g in merged.items() if not junk(g) and not _thin_frame(g) and min(g[2] - g[0], g[3] - g[1]) > 3}
     solid = bytearray(1 if l >= 0 and find(l) in solid_roots else 0 for l in label)
     rect = lambda g: fitz.Rect(g[0] / k, g[1] / k, (g[2] + 1) / k, (g[3] + 1) / k)
     centre = lambda ln: fitz.Point((ln["bbox"][0] + ln["bbox"][2]) / 2, (ln["bbox"][1] + ln["bbox"][3]) / 2)
@@ -467,7 +492,7 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     in_table = lambda ln: any(t.contains(centre(ln)) for t in out.tables)
     # answer lines: a fill-in template (「＿＿愈＿＿愈＿＿。」: blanks in the text, a line along its foot) was drawn to fit its
     # characters at their own size; written bigger with zhuyin they would no longer sit on it, so it stays as it is
-    hlines = [rect(g) for g in merged.values() if g[3] - g[1] <= 2 and g[2] - g[0] >= 6 and not on_edge(g)]
+    hlines = [rect(g) for g in merged.values() if g[3] - g[1] <= 2 and g[2] - g[0] >= 6 and not junk(g)]
 
     raw_ink = inkimg.tobytes()                       # ink before the text was masked out: a line running under the characters
 
@@ -488,10 +513,20 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         paras.setdefault((ln["block"], ln["para"]), []).append(ln)
     for key, ls in paras.items():
         bb = fitz.Rect(min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls), max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls))
-        x0, y0, x1, y1 = cell((bb.x0 - 3, bb.y0 - 3, bb.x1 + 3, bb.y1 + 3))
-        around = [solid[y * w + x] for y in range(y0, y1 + 1) for x in range(x0, x1 + 1) if not text_mask[y * w + x]]
-        busy = bool(around) and sum(around) / len(around) > BUSY_SHARE
-        zy = any(BOPOMOFO.search(l["text"]) for l in ls)
+        m = 0.3 * max(l["char_h"] for l in ls) + 5            # beyond the text's own (widened) area
+        x0, y0, x1, y1 = cell((bb.x0 - m, bb.y0 - m, bb.x1 + m, bb.y1 + m))
+        # the text can be covered and written back when what lies right around it is one even colour (white paper, a plain
+        # sky, the inside of a speech bubble, a dark band: there the new text always gets the white backing); on a busy
+        # picture it stays as it is
+        ring = [px(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1) if not text_mask[y * w + x]]
+        if ring:
+            med = tuple(sorted(c[i] for c in ring)[len(ring) // 2] for i in range(3))
+            off = sum(1 for c in ring if max(abs(c[0] - med[0]), abs(c[1] - med[1]), abs(c[2] - med[2])) > INK_LEVEL)
+            busy = off / len(ring) > BUSY_SHARE
+        else:
+            busy = False
+        around = ring
+        zy = has_zhuyin(ls)
         if busy or zy or any(in_table(l) or template(l) for l in ls):
             out.kept_lines += ls
             if not any(in_table(l) or template(l) for l in ls):   # text in a table is counted with the table; a template is no puzzle
