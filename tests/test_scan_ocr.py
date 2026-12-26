@@ -310,3 +310,22 @@ def test_text_on_a_dark_band_is_written_back_on_a_white_backing():
     r, out = _convert(_scan_of(doc), lines, "keep")
     assert "小熊撐著" in han(out[0].get_text())
     assert any(d.get("fill") and min(d["fill"]) > 0.95 for d in out[0].get_drawings())      # the backing
+
+
+def test_a_lone_dash_before_a_heading_is_one():
+    lines = so.lines_from_vision(_answer([("-", 60, 100, 9), ("生字練習", 85, 100, 15)]))
+    assert [l["text"] for l in lines] == ["一、生字練習"]
+    assert so._ocr_noise("第-次") == "第一次" and so._ocr_noise("1-3頁") == "1-3頁"
+
+
+def test_a_labels_blank_is_drawn_again_under_the_bigger_label():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 120), "姓名：", fontname="china-t", fontsize=12)
+    p.draw_line((98, 121), (240, 121), width=1)                # the blank, at the foot of the small label
+    r, out = _convert(_scan_of(doc), _lines_for(doc), "keep")
+    lines = [d for d in out[0].get_drawings() for it in d["items"] if it[0] == "l"]
+    assert lines, "the blank is drawn again"
+    y = lines[0]["rect"].y0
+    words = [w for w in out[0].get_text("words") if "名" in w[4] or "姓" in w[4]]
+    assert words and y > max(w[3] for w in words) - 2           # under the new label, not through it

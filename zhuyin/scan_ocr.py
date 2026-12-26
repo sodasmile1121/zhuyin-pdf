@@ -30,6 +30,7 @@ def _ocr_noise(text: str) -> str:
     letters = ZY_LETTER.findall(text)
     if len(letters) == 1 and letters[0] == "ㄧ":
         text = text.replace("ㄧ", "一")
+    text = re.sub(r"(?<=[\u4e00-\u9fff])[-－—–─‐](?=[\u4e00-\u9fff])", "一", text)   # 「第-次」: 一 read as a dash
     out = []
     for i, c in enumerate(text):
         if c in TONES and not ((i > 0 and ZY_LETTER.match(text[i - 1])) or (i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))):
@@ -239,7 +240,7 @@ def lines_from_vision(resp: dict, dpi: int = OCR_DPI, angle: float = 0.0) -> Lis
                 ln = _line(_fullwidth(r), bi, pi)
                 if ln:
                     lines.append(ln)
-    return _join_brackets(_split_vertical(lines))
+    return _join_brackets(_number_one(_split_vertical(lines)))
 
 
 def _same_row(a: list, b: list) -> bool:
@@ -254,6 +255,30 @@ def _same_row(a: list, b: list) -> bool:
 
 
 PUNCT = set(CLOSING + OPENING + "。，、；：！？…‧·")
+
+
+DASHES = set("-－—–─‐ー")
+
+
+def _number_one(lines: List[dict]) -> List[dict]:
+    """「一、」 at the start of a heading often comes back as a lone dash (and the 、 is lost): a dash with text on its right
+    on the same row becomes 一 (with 、 when the gap leaves room for it), joined to that text."""
+    gone = set()
+    for i, ln in enumerate(lines):
+        if len(ln["text"]) != 1 or ln["text"] not in DASHES:
+            continue
+        right = [(j, o) for j, o in enumerate(lines) if j != i and j not in gone and o["text"]
+                 and _same_row([(None, ln["bbox"])], [(None, o["bbox"])]) and 0 <= o["bbox"][0] - ln["bbox"][2] < 2.5 * o["char_h"]]
+        if not right:
+            continue
+        j, host = min(right, key=lambda jo: jo[1]["bbox"][0])
+        gap = host["bbox"][0] - ln["bbox"][2]
+        host["text"] = "一" + ("、" if gap > 0.8 * host["char_h"] else "") + host["text"]
+        b, c = host["bbox"], ln["bbox"]
+        host["bbox"] = (c[0], min(b[1], c[1] - 0.4 * host["char_h"]), b[2], b[3])     # the 一 sits at mid-height: reach up
+        host["chars"] = ln["chars"] + host["chars"]
+        gone.add(i)
+    return [ln for i, ln in enumerate(lines) if i not in gone]
 
 
 def _join_brackets(lines: List[dict]) -> List[dict]:
@@ -363,7 +388,7 @@ def text_dict(lines: List[dict]) -> dict:
 LAYOUT_DPI = 36             # 2 pt per pixel: enough to find pictures, lines and frames
 INK_LEVEL = 24              # difference from the paper colour (in any of R, G, B) above which a pixel is ink, not paper
 EDGE_BAND = 18              # ink entirely this close to the edge of a scan (pt) is the scanner's edge, not the page
-BUSY_SHARE = 0.2           # more than this share of the ring around a paragraph off its median colour: it sits on a picture
+BUSY_SHARE = 0.12          # more than this share of neighbouring pixels around a paragraph differ: it sits on a picture
 TABLE_DENSITY = 0.3         # a frame of thin lines (little ink for its size: a solid drawing has far more) ...
 TABLE_MIN_LINES = 2         # ... around at least this many lines of text is a table: left as it is, like bordered tables
 
@@ -522,14 +547,20 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         # the text can be covered and written back when what lies right around it is one even colour (white paper, a plain
         # sky, the inside of a speech bubble, a dark band: there the new text always gets the white backing); on a busy
         # picture it stays as it is
-        ring = [px(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1) if not text_mask[y * w + x]]
-        if ring:
-            med = tuple(sorted(c[i] for c in ring)[len(ring) // 2] for i in range(3))
-            off = sum(1 for c in ring if max(abs(c[0] - med[0]), abs(c[1] - med[1]), abs(c[2] - med[2])) > INK_LEVEL)
-            busy = off / len(ring) > BUSY_SHARE
-        else:
-            busy = False
-        around = ring
+        # busy = the colour keeps changing from pixel to pixel (a detailed picture, a photo); a plain sky with a cloud, or a
+        # bubble's outline, changes only along an edge
+        # (lines and frames don't count: a dashed box changes colour at every dash)
+        cells = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)
+                 if not text_mask[y * w + x] and not (ink[y * w + x] and not solid[y * w + x])]
+        inside = set(cells)
+        steps = edges = 0
+        for x, y in cells:
+            for nx, ny in ((x + 1, y), (x, y + 1)):
+                if (nx, ny) in inside:
+                    a, c2 = px(x, y), px(nx, ny)
+                    steps += 1
+                    edges += max(abs(a[0] - c2[0]), abs(a[1] - c2[1]), abs(a[2] - c2[2])) > INK_LEVEL
+        busy = steps > 0 and edges / steps > BUSY_SHARE
         zy = has_zhuyin(ls)
         if busy or zy or any(in_table(l) or template(l) for l in ls):
             out.kept_lines += ls

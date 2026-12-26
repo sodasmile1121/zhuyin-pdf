@@ -185,9 +185,46 @@ def _background(doc: fitz.Document, n: int, blocks: List[TextBlock], erase: list
     for b in blocks:
         p.add_redact_annot(fitz.Rect(b.bbox), fill=False)
     p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
-    for rect, colour in erase:
-        p.draw_rect(rect, color=None, fill=colour, overlay=True)
+    if erase:
+        _cover(p, erase)
     return bg
+
+
+PATCH_DPI = 100
+
+
+def _cover(page, erase: list) -> None:
+    """Cover text that is part of a scan: each rect is filled with what lies just above and just below it, blended from top
+    to bottom (yellowed paper and uneven light change colour across a page; one flat colour would show as a box)."""
+    from PIL import Image
+    k = PATCH_DPI / 72.0
+    pix = page.get_pixmap(dpi=PATCH_DPI, alpha=False)
+    im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    for rect, colour in erase:
+        x0, x1 = max(0, int(rect.x0 * k)), min(im.width, int(rect.x1 * k) + 1)
+        y0, y1 = max(0, int(rect.y0 * k)), min(im.height, int(rect.y1 * k) + 1)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+
+        def edge(rows):                        # per column the lightest of a few rows: the paper, not the ink of a neighbour
+            rows = [r for r in rows if 0 <= r < im.height]
+            if not rows:
+                return None
+            strips = [im.crop((x0, r, x1, r + 1)) for r in rows]
+            out = strips[0]
+            for st in strips[1:]:
+                from PIL import ImageChops
+                out = ImageChops.lighter(out, st)
+            return out
+        top, bottom = edge(range(y0 - 4, y0 - 1)), edge(range(y1 + 1, y1 + 4))
+        flat = Image.new("RGB", (x1 - x0, 1), tuple(int(v * 255) for v in colour))
+        top, bottom = top or bottom or flat, bottom or top or flat
+        h = y1 - y0
+        mask = Image.linear_gradient("L").resize((x1 - x0, h))
+        patch = Image.composite(bottom.resize((x1 - x0, h)), top.resize((x1 - x0, h)), mask)
+        buf = io.BytesIO()
+        patch.save(buf, "JPEG", quality=90)
+        page.insert_image(fitz.Rect(x0 / k, y0 / k, x1 / k, y1 / k), stream=buf.getvalue(), overlay=True)
 
 
 def _looks_blank(page) -> bool:
@@ -279,6 +316,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
             rest = []                                        # text that continues in the flow, in reading order: (text, size, align)
             flow_top = None
+            in_place = []                                    # (block, its box on the first output page)
             for i, b in enumerate(blocks):
                 chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
                 if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
@@ -289,6 +327,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                             b.size, chunks = b.size * f, smaller
                             break
                 per_out[0].append((b.region.x0, b.region.y0, b.region.width, chunks[0], b.size, b.tb.align, False))
+                in_place.append((b, per_out[0][-1]))
                 if len(chunks) > 1:
                     left_over = "".join(_line_text(ln) for ch in chunks[1:] for ln, _ in ch)
                     rest = [(left_over, b.size, "left")] + [(o.tb.text, o.size, o.tb.align) for o in blocks[i + 1:]]
@@ -395,6 +434,29 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     c = fitz.Point((ln["bbox"][0] + ln["bbox"][2]) / 2, (ln["bbox"][1] + ln["bbox"][3]) / 2)
                     if any((fitz.Rect(t.bbox) + (-1, -1, 1, 1)).contains(c) for t in texts):
                         erase.append((fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5, 1.5), scan.paper[i]))
+            # a label's blank (「姓名：＿＿＿」) follows the label: the old line, at the foot of the small original label, would
+            # cross the bigger label written back; it is covered and drawn again from the new label's end, at its foot
+            blanks = []
+            if scan is not None:
+                thin = [r for r in scan.obstacles if r.height <= 5 and r.width >= 12]
+                for b, (bx0, by0, _w, lines, size, align, _full) in in_place:
+                    if len(lines) != 1 or align == "center":
+                        continue
+                    x0b, y0b, x1b, y1b = b.tb.bbox
+                    hh = y1b - y0b
+                    for r in thin:
+                        if x1b - 3 <= r.x0 <= x1b + 1.5 * hh and y0b + 0.4 * hh <= (r.y0 + r.y1) / 2 <= y1b + 0.6 * hh:
+                            paper = next((scan.paper[i] for i, ln in enumerate(scan.lines)
+                                          if fitz.Rect(b.tb.bbox).contains(fitz.Point((ln["bbox"][0] + ln["bbox"][2]) / 2,
+                                                                                      (ln["bbox"][1] + ln["bbox"][3]) / 2))), (1, 1, 1))
+                            erase.append((fitz.Rect(x1b - 1, r.y0 - 1.5, r.x1 + 1, r.y1 + 1.5), paper))
+                            end = bx0 + PAD + sum(t.width for t in lines[0][0])
+                            foot = by0 + PAD + size * 1.1 + 0.3 * size
+                            # about as long as it was, but never into the next label on the row or past the page's margin
+                            nxt = min([e[0] for _b, e in in_place if e[0] > bx0 + 1 and abs(e[1] - by0) < hh] + [W - EDGE])
+                            xe = min(max(r.x1, end + 4 + 0.9 * (r.x1 - x1b)), nxt - 8)
+                            if end + 10 < xe:
+                                blanks.append((end + 4, foot, xe))
             bg = _background(doc, no - 1, texts, erase)
             sample = bg[0].get_pixmap(dpi=BUSY_DPI, colorspace=fitz.csGRAY, alpha=False)
             buf = io.BytesIO()
@@ -431,6 +493,11 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                                 c.drawString(x, base, t.text)
                             x += t.width
                         yy -= h
+                if k == 0:
+                    for xs, foot, xe in blanks:
+                        c.setStrokeColor(colors.Color(0.35, 0.35, 0.35))
+                        c.setLineWidth(0.8)
+                        c.line(xs, H - foot, xe, H - foot)
                 c.showPage()
             c.save()
             overlay = fitz.open("pdf", buf.getvalue())
