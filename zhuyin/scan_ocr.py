@@ -240,7 +240,27 @@ def lines_from_vision(resp: dict, dpi: int = OCR_DPI, angle: float = 0.0) -> Lis
                 ln = _line(_fullwidth(r), bi, pi)
                 if ln:
                     lines.append(ln)
-    return _join_brackets(_number_one(_split_vertical(lines)))
+    return _close_quotes(_join_brackets(_number_one(_split_vertical(lines))))
+
+
+PAIRS = (("「", "」"), ("『", "』"), ("（", "）"))
+
+
+def _close_quotes(lines: List[dict]) -> List[dict]:
+    """A closing quote at the very end of a paragraph (「……走吧！」) is sometimes not recognised: when a paragraph opens more
+    quotes than it closes, the missing ones are added at its end, and its last line is covered a character further right
+    (so the quote left on the scan doesn't stay there on its own)."""
+    paras = {}
+    for ln in lines:
+        paras.setdefault((ln["block"], ln["para"]), []).append(ln)
+    for ls in paras.values():
+        text = "".join(l["text"] for l in ls)
+        missing = "".join(close * (text.count(open_) - text.count(close)) for open_, close in PAIRS
+                          if text.count(open_) > text.count(close))
+        if missing:
+            ls[-1]["text"] += missing
+            ls[-1]["reach"] = len(missing)             # characters to cover beyond the recognised end
+    return lines
 
 
 def _same_row(a: list, b: list) -> bool:

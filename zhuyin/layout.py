@@ -162,6 +162,11 @@ class Typesetter:
                 carry: List[Token] = []
                 while lines[-1] and lines[-1][-1].kind == "punct" and lines[-1][-1].text in OPENING:
                     carry.insert(0, lines[-1].pop())      # an opening bracket doesn't end a line
+                if closing and not carry:                 # nor does a closing mark start one (「…走吧！」: 吧！ goes down with 」)
+                    while lines[-1] and lines[-1][-1].kind == "punct" and lines[-1][-1].text in CLOSING:
+                        carry.insert(0, lines[-1].pop())
+                    if len(lines[-1]) > 1:
+                        carry.insert(0, lines[-1].pop())
                 lines.append(carry)
                 w = sum(x.width for x in carry)
             if t.kind == "space" and not lines[-1]:

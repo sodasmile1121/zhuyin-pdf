@@ -78,3 +78,13 @@ def test_headings_stop_growing_at_36pt(tmp_path):
     convert_pdf("eval/02_story.pdf", str(out), options=LayoutOptions(body_pt=32, line_height=3, char_gap=10), mode="reflow")
     sizes = [s["size"] for p in fitz.open(str(out)) for b in p.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     assert max(sizes) <= 36.01 and 32 in [round(x) for x in sizes]
+
+
+def test_a_closing_mark_never_starts_a_line():
+    from zhuyin.layout import Typesetter, CLOSING
+    from zhuyin.zhuyin_painter import StackedZhuyinPainter
+    ts = Typesetter(StackedZhuyinPainter(), lambda text: [{"char": c, "zy": ""} for c in text], LayoutOptions())
+    toks = ts._tokens("小熊笑著說：「我們一起走吧！」", 18)
+    for avail in range(150, 330, 7):
+        lines = ts._break_lines(toks, avail, 18)
+        assert all(ln[0].text not in CLOSING for ln in lines[1:]), avail

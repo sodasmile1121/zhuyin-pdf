@@ -354,3 +354,9 @@ def test_picture_book_pages_are_told_from_white_paper():
     assert so.analyse_scan(_scan_of(book)[0], _lines_for(book)[1]).picture_page
     sheet = _source(lines=(SENT,), picture=True)
     assert not so.analyse_scan(_scan_of(sheet)[0], _lines_for(sheet)[1]).picture_page
+
+
+def test_a_missed_closing_quote_is_added():
+    lines = so.lines_from_vision(_answer([("小熊笑著說：「我的傘很大！", 60, 100, 15)]))
+    assert lines[0]["text"] == "小熊笑著說：「我的傘很大！」" and lines[0]["reach"] == 1
+    assert "reach" not in so.lines_from_vision(_answer([("他說：「好。」", 60, 100, 15)]))[0]

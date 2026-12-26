@@ -32,8 +32,12 @@ gcloud billing budgets create --billing-account=$BILLING --display-name=zhuyin-p
 
 ```sh
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  firestore.googleapis.com storage.googleapis.com secretmanager.googleapis.com cloudscheduler.googleapis.com
+  firestore.googleapis.com storage.googleapis.com secretmanager.googleapis.com cloudscheduler.googleapis.com \
+  vision.googleapis.com
 ```
+
+Cloud Vision reads the text of scanned pages (`ZHUYIN_OCR=vision`). The first 1000 pages a month are free; the app sends
+at most `ZHUYIN_OCR_MONTHLY_PAGES` (default 950) a month, counted in Firestore (`ratelimits/ocr-YYYYMM`).
 
 ## 2. Private results bucket (24 h)
 
@@ -81,7 +85,7 @@ The app refuses to start in production unless the safety settings below are pres
 gcloud run deploy zhuyin-pdf --source . --region $REGION --service-account $SA_EMAIL \
   --allow-unauthenticated --min-instances 0 --max-instances 3 \
   --memory 2Gi --cpu 2 --concurrency 4 --timeout 120 \
-  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=50,ZHUYIN_DAILY_LIMIT_GLOBAL=600 \
+  --set-env-vars ZHUYIN_STORAGE_BACKEND=gcs,ZHUYIN_GCS_BUCKET=$BUCKET,ZHUYIN_LIMITER_BACKEND=firestore,ZHUYIN_CONCURRENCY=1,ZHUYIN_TRUST_PROXY=1,ZHUYIN_CONTACT_EMAIL=$CONTACT,ZHUYIN_DAILY_LIMIT_PER_IP=50,ZHUYIN_DAILY_LIMIT_GLOBAL=600,ZHUYIN_OCR=vision \
   --set-secrets ZHUYIN_IP_SECRET=zhuyin-ip-secret:latest,ZHUYIN_PURGE_TOKEN=zhuyin-purge-token:latest
 ```
 

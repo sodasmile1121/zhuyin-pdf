@@ -437,7 +437,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 for i, ln in enumerate(scan.lines):
                     c = fitz.Point((ln["bbox"][0] + ln["bbox"][2]) / 2, (ln["bbox"][1] + ln["bbox"][3]) / 2)
                     if any((fitz.Rect(t.bbox) + (-1, -1, 1, 1)).contains(c) for t in texts):
-                        erase.append((fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5, 1.5), scan.paper[i]))
+                        reach = ln.get("reach", 0) * ln["char_h"] * 1.1     # a closing quote the service missed, still on the scan
+                        erase.append((fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5 + reach, 1.5), scan.paper[i]))
             # a label's blank (「姓名：＿＿＿」) follows the label: the old line, at the foot of the small original label, would
             # cross the bigger label written back; it is covered and drawn again from the new label's end, at its foot
             blanks = []
