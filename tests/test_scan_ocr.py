@@ -1,6 +1,7 @@
 """Scanned pages: the recognition answer turned into lines, the scan's tables and pictures, both layouts, and the API
 (monthly budget, cache, errors). Cloud Vision is never called: a fake answers with the text layer of the page the scan was
 made from (a perfect recognition), so the tests check our side of the work."""
+import io
 import os
 import re
 import tempfile
@@ -28,7 +29,7 @@ def _source(lines=(SENT,), table=False, picture=False) -> fitz.Document:
     y = 90
     for text in lines:
         p.insert_text((60, y), text, fontname="china-t", fontsize=14)
-        y += 40
+        y += 50                                                   # separate paragraphs (more than two lines apart)
     if table:
         for i in range(4):
             p.draw_line((60, 400 + 30 * i), (420, 400 + 30 * i), width=0.8)
@@ -42,32 +43,44 @@ def _source(lines=(SENT,), table=False, picture=False) -> fitz.Document:
     return doc
 
 
-def _scan_of(src: fitz.Document) -> fitz.Document:
-    """The same pages as pictures only (no text layer), as a scanner would make them."""
+def _scan_of(src: fitz.Document, tilt: float = 0.0) -> fitz.Document:
+    """The same pages as pictures only (no text layer), as a scanner would make them; tilt: degrees clockwise."""
+    from PIL import Image
     out = fitz.open()
     for page in src:
         pix = page.get_pixmap(dpi=200)
+        im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        if tilt:
+            im = im.rotate(-tilt, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
         p = out.new_page(width=page.rect.width, height=page.rect.height)
-        p.insert_image(p.rect, stream=pix.tobytes("png"))
+        p.insert_image(p.rect, stream=buf.getvalue())
     return out
 
 
-def _vision_answer(page) -> dict:
-    """What a perfect Cloud Vision would answer for a picture of this page at OCR_DPI: one paragraph per text line."""
+def _vision_answer(page, tilt: float = 0.0) -> dict:
+    """What a perfect Cloud Vision would answer for a picture of this page at OCR_DPI: one paragraph per text line
+    (tilt: the page was scanned turned this many degrees clockwise)."""
+    import math
     k = so.OCR_DPI / 72.0
+    W, H = page.rect.width * k, page.rect.height * k
+    c, s_ = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
+    turn = lambda x, y: (int(W / 2 + (x - W / 2) * c - (y - H / 2) * s_), int(H / 2 + (x - W / 2) * s_ + (y - H / 2) * c))
+    vertex = lambda x, y: dict(zip("xy", turn(x * k, y * k)))
     paras = []
     for b in page.get_text("rawdict")["blocks"]:
         for l in b.get("lines", []):
             syms = [c for s in l["spans"] for c in s["chars"] if c["c"].strip()]
             if not syms:
                 continue
-            symbols = [{"text": c["c"], "boundingBox": {"vertices": [
-                {"x": int(c["bbox"][0] * k), "y": int(c["bbox"][1] * k)}, {"x": int(c["bbox"][2] * k), "y": int(c["bbox"][1] * k)},
-                {"x": int(c["bbox"][2] * k), "y": int(c["bbox"][3] * k)}, {"x": int(c["bbox"][0] * k), "y": int(c["bbox"][3] * k)}]}}
-                for c in syms]
+            symbols = [{"text": ch["c"], "boundingBox": {"vertices": [
+                vertex(ch["bbox"][0], ch["bbox"][1]), vertex(ch["bbox"][2], ch["bbox"][1]),
+                vertex(ch["bbox"][2], ch["bbox"][3]), vertex(ch["bbox"][0], ch["bbox"][3])]}} for ch in syms]
             symbols[-1]["property"] = {"detectedBreak": {"type": "LINE_BREAK"}}
             paras.append({"words": [{"symbols": symbols}]})
-    return {"fullTextAnnotation": {"pages": [{"blocks": [{"blockType": "TEXT", "paragraphs": [p]} for p in paras]}], "text": ""}}
+    return {"fullTextAnnotation": {"pages": [{"width": int(W), "height": int(H),
+                                              "blocks": [{"blockType": "TEXT", "paragraphs": [p]} for p in paras]}], "text": ""}}
 
 
 class FakeVision:
@@ -237,3 +250,45 @@ def test_production_refuses_the_development_token_command(monkeypatch):
         monkeypatch.setenv(k, v)
     with pytest.raises(RuntimeError, match="ZHUYIN_OCR_TOKEN_CMD"):
         Settings().check_production()
+
+
+def test_a_tilted_scan_is_measured_and_straightened():
+    src = _source(lines=(SENT, "大家一起走回家，一路上說說笑笑。"))
+    scan = _scan_of(src, tilt=1.5)
+    resp = _vision_answer(src[0], tilt=1.5)
+    angle = so.skew_angle(resp)
+    assert abs(angle - 1.5) < 0.2
+    lines = so.lines_from_vision(resp, angle=angle)
+    d = tempfile.mkdtemp()
+    scan.save(os.path.join(d, "in.pdf"))
+    so.straighten_pages(os.path.join(d, "in.pdf"), os.path.join(d, "straight.pdf"), {1: angle})
+    page = fitz.open(os.path.join(d, "straight.pdf"))[0]
+    for ln in lines:                                   # each line's box sits on its text on the straightened page, and is flat
+        box = fitz.Rect(ln["bbox"])
+        assert box.height < 20
+        pix = page.get_pixmap(dpi=72, clip=box, colorspace=fitz.csGRAY)
+        assert min(pix.samples) < 100
+
+
+def test_fill_in_template_stays_but_labels_get_zhuyin():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 100), "例：雨愈下愈大。", fontname="china-t", fontsize=14)
+    p.draw_line((60, 164), (330, 164), width=1)                # 「＿＿愈＿＿＿愈＿＿」: the characters sit on the line
+    for x in (120, 230):
+        p.insert_text((x, 160), "愈", fontname="china-t", fontsize=14)
+    p.insert_text((60, 220), "姓名：", fontname="china-t", fontsize=14)
+    p.draw_line((105, 224), (220, 224), width=1)               # the blank after a label
+    layout = so.analyse_scan(_scan_of(doc)[0], _lines_for(doc)[1])
+    assert sorted(l["text"] for l in layout.kept_lines) == ["愈", "愈"]
+    assert {"例：雨愈下愈大。", "姓名："} <= {l["text"] for l in layout.lines}
+
+
+def test_widely_spaced_lines_of_one_paragraph_come_back_together():
+    long = "小熊撐著一把又大又紅的雨傘，慢慢地走回家，一路上看見好多" * 1
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 100), long, fontname="china-t", fontsize=14)
+    p.insert_text((60, 140), "朋友。", fontname="china-t", fontsize=14)      # the paragraph's last line, double spaced
+    blocks = so.text_dict(_lines_for(doc)[1])["blocks"]
+    assert len(blocks) == 1 and len(blocks[0]["lines"]) == 2

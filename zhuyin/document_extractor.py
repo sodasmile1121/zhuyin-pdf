@@ -34,6 +34,7 @@ class TextBlock:
     vertical: bool = False  # every line in the block has a single character (vertical text)
     rotated: bool = False   # text direction is not horizontal (rotated text)
     column: tuple = None    # (x0, x1) limits of its text column when the page has two columns; None: no columns (x0 / x1 may be None)
+    lines: int = 1          # lines it counts as when looking for columns (a scanned paragraph: its lines; a PDF block: 1)
 
 
 @dataclass
@@ -114,7 +115,8 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
             bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                                      max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group))
-            blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated))
+            blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated,
+                                    lines=len(group) if data is not None else 1))
     return _drop_duplicate_blocks(blocks)
 
 
@@ -320,7 +322,7 @@ def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock
         # a title or byline above where the other side starts is not column text (a column may run on below the other one)
         left = [b for b in left if b.bbox[3] > top]
         right = [b for b in right if b.bbox[3] > top]
-        if len(left) < COLUMN_MIN_LINES or len(right) < COLUMN_MIN_LINES:
+        if sum(b.lines for b in left) < COLUMN_MIN_LINES or sum(b.lines for b in right) < COLUMN_MIN_LINES:
             continue
         med = lambda bs: sorted(b.bbox[2] - b.bbox[0] for b in bs)[len(bs) // 2]
         if med(left) < COLUMN_MIN_WIDTH * width or med(right) < COLUMN_MIN_WIDTH * width:

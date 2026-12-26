@@ -3,6 +3,7 @@
 Child flow: validate (opens, not encrypted, valid page selection) -> report to the parent -> parent decides whether to let it proceed (e.g. spend daily quota) -> convert.
 """
 import multiprocessing as mp
+import os
 import time
 from typing import Callable, Optional
 
@@ -87,6 +88,12 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             conn.send(("ocr_used", r["sent"]))
             scans = {no: lines for no, lines in r["lines"].items() if lines}
             ocr_info = {"sent": r["sent"], "over_budget": r["over_budget"], "failed": r["failed"], "found": len(scans)}
+            tilted = {no: a for no, a in r["angles"].items() if a and no in scans}
+            if tilted:                                 # tilted scans are turned straight first (the text was read off them that way)
+                from zhuyin.scan_ocr import straighten_pages
+                straight = os.path.join(os.path.dirname(out_path), "straight.pdf")
+                straighten_pages(in_path, straight, tilted)
+                in_path = straight
         elif ocr is not None:
             conn.send(("ocr_used", 0))
         try:

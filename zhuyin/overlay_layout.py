@@ -99,10 +99,12 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures
         x0, x1 = cx - half, cx + half
     else:
         x0, x1 = max(hx0 + EDGE, x0 - 2), right
+    # (on a scan, the blank line on the label's own row 「座號：＿＿」 is beside it, not below it)
     # grow down until the next text below the *grown* width (so the region never runs into a block beside it lower down)
     below = lambda o: o.bbox[1] >= y1 - 1 and o.bbox[0] < x1 and o.bbox[2] > x0
     bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] +
-                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0] + [H - EDGE] +
+                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0
+                  and not (scan and p.height <= 5 and p.y0 < y1 + 0.4 * (y1 - y0))] + [H - EDGE] +
                  ([frame.y1 - GAP / 2] if frame is not None else []))
     return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
 
@@ -271,7 +273,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             for i, b in enumerate(blocks):
                 chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
                 if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
-                    for f in (0.95, 0.9, 0.85, 0.8, 0.75):
+                    # (a scanned worksheet is set tight around its own small print: there it may shrink to 60%)
+                    for f in (0.95, 0.9, 0.85, 0.8, 0.75) + ((0.7, 0.65, 0.6) if scan is not None else ()):
                         smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region, b.region.y1 < H - EDGE - 0.5)
                         if len(smaller) == 1:
                             b.size, chunks = b.size * f, smaller

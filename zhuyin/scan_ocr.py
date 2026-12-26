@@ -91,11 +91,58 @@ class VisionClient:
 
 # ---------------- from the service's answer to lines on the page ----------------
 
-def _box(b: dict, k: float) -> tuple:
+def _box(b: dict, k: float, turn=None) -> tuple:
+    """A symbol's box in page coordinates; turn(x, y) first straightens a point of a tilted scan."""
     vs = b.get("vertices", [])
-    xs = [v.get("x", 0) for v in vs] or [0]
-    ys = [v.get("y", 0) for v in vs] or [0]
+    pts = [(v.get("x", 0), v.get("y", 0)) for v in vs] or [(0, 0)]
+    if turn is not None:
+        pts = [turn(x, y) for x, y in pts]
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
     return (min(xs) * k, min(ys) * k, max(xs) * k, max(ys) * k)
+
+
+SKEW_MIN, SKEW_MAX = 0.3, 10.0     # degrees: a tilt smaller than this is left alone, a bigger one is not a tilted scan
+
+
+def skew_angle(resp: dict) -> float:
+    """How far the scan is tilted (degrees; positive: lines run down to the right), from the slope of its lines of text."""
+    import math
+    pages = resp.get("fullTextAnnotation", {}).get("pages", [])
+    slopes = []
+    for block in (pages[0].get("blocks", []) if pages else []):
+        for para in block.get("paragraphs", []):
+            row = []
+            for word in para.get("words", []):
+                for sym in word.get("symbols", []):
+                    vs = sym.get("boundingBox", {}).get("vertices", [])
+                    if len(vs) == 4:
+                        row.append((sum(v.get("x", 0) for v in vs) / 4, sum(v.get("y", 0) for v in vs) / 4))
+                    if sym.get("property", {}).get("detectedBreak", {}).get("type") in ("EOL_SURE_SPACE", "LINE_BREAK"):
+                        slopes += _slope(row)
+                        row = []
+            slopes += _slope(row)
+    if not slopes:
+        return 0.0
+    slopes.sort()
+    return math.degrees(math.atan(slopes[len(slopes) // 2]))
+
+
+def _slope(row) -> list:
+    if len(row) < 4 or row[-1][0] - row[0][0] < 80:
+        return []
+    n = len(row)
+    mx, my = sum(x for x, _ in row) / n, sum(y for _, y in row) / n
+    sxx = sum((x - mx) ** 2 for x, _ in row)
+    return [sum((x - mx) * (y - my) for x, y in row) / sxx] if sxx else []
+
+
+def _turner(resp: dict, angle: float):
+    """The rotation that straightens the picture by `angle` (as Pillow's rotate(angle) does, around the centre)."""
+    import math
+    page = resp["fullTextAnnotation"]["pages"][0]
+    cx, cy = page.get("width", 0) / 2, page.get("height", 0) / 2
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    return lambda x, y: (cx + (x - cx) * c + (y - cy) * s, cy - (x - cx) * s + (y - cy) * c)
 
 
 def _fullwidth(chars: list) -> list:
@@ -136,9 +183,11 @@ def _line(chars: list, block_id: int, para_id: int) -> Optional[dict]:
             "chars": [(c, b) for c, b in chars if c != " "]}
 
 
-def lines_from_vision(resp: dict, dpi: int = OCR_DPI) -> List[dict]:
-    """Lines of text in page coordinates (pt): {"text", "bbox", "char_h", "block", "para", "chars"}."""
+def lines_from_vision(resp: dict, dpi: int = OCR_DPI, angle: float = 0.0) -> List[dict]:
+    """Lines of text in page coordinates (pt): {"text", "bbox", "char_h", "block", "para", "chars"}.
+    angle: the scan's tilt (skew_angle); the lines are given as they lie on the straightened page (straighten_pages)."""
     k = 72.0 / dpi
+    turn = _turner(resp, angle) if angle else None
     pages = resp.get("fullTextAnnotation", {}).get("pages", [])
     lines = []
     for bi, block in enumerate(pages[0].get("blocks", []) if pages else []):
@@ -148,7 +197,7 @@ def lines_from_vision(resp: dict, dpi: int = OCR_DPI) -> List[dict]:
             cur = []
             for word in para.get("words", []):
                 for sym in word.get("symbols", []):
-                    cur.append((sym.get("text", ""), _box(sym.get("boundingBox", {}), k)))
+                    cur.append((sym.get("text", ""), _box(sym.get("boundingBox", {}), k, turn)))
                     brk = sym.get("property", {}).get("detectedBreak", {}).get("type")
                     if brk in ("EOL_SURE_SPACE", "LINE_BREAK"):
                         cur.append(("\n", None))
@@ -242,21 +291,50 @@ LIST_ITEM = re.compile(r"^\s*(\d+\s*[.、．)）]|[（(][一二三四五六七�
 
 
 def text_dict(lines: List[dict]) -> dict:
-    """The lines as page.get_text("dict") would give them: one block per paragraph of the recognition service, except
-    that a line starting with a list marker (「2.」「（一）」「三、」) starts a block of its own."""
-    blocks, item = {}, {}
+    """The lines as page.get_text("dict") would give them: one block per paragraph of the recognition service, except that
+    a line starting with a list marker (「2.」「（一）」「三、」) starts a block of its own, and lines of one paragraph that sit
+    side by side (labels on one row 「班級：　座號：」, or two columns read as one) go to separate blocks, each keeping the
+    lines below it."""
+    groups, item = {}, {}
     for ln in lines:
-        size = ln["char_h"] / GLYPH_HEIGHT
         para = (ln["block"], ln["para"])
         if para in item and LIST_ITEM.match(ln["text"]):
             item[para] += 1
         item.setdefault(para, 0)
-        blocks.setdefault(para + (item[para],), []).append(
-            {"bbox": ln["bbox"], "dir": (1.0, 0.0), "spans": [{"text": ln["text"], "size": round(size, 1), "bbox": ln["bbox"]}]})
+        key = para + (item[para],)
+        cols = groups.setdefault(key, [])
+        x0, x1 = ln["bbox"][0], ln["bbox"][2]
+        home = next((c for c in cols if min(x1, c["x1"]) - max(x0, c["x0"]) > 0.5 * min(x1 - x0, c["x1"] - c["x0"])), None)
+        if home is None:
+            home = {"x0": x0, "x1": x1, "lines": []}
+            cols.append(home)
+        home["x0"], home["x1"] = min(home["x0"], x0), max(home["x1"], x1)
+        home["lines"].append(ln)
+    # a paragraph the service cut into pieces at its lines (widely spaced text): the previous piece runs to the right edge of
+    # its column, the next starts at the same left edge, with characters of about the same size, within two lines below
+    pieces = [c for cols in groups.values() for c in cols]
+    right = max((c["x1"] for c in pieces), default=0)
+    joined = []
+    for c in pieces:
+        p = joined[-1] if joined else None
+        if p is not None:
+            last, first = p["lines"][-1], c["lines"][0]
+            hh = last["char_h"]
+            col_right = max(q["x1"] for q in pieces if min(q["x1"], p["x1"]) - max(q["x0"], p["x0"]) > 0) if pieces else right
+            if (last["bbox"][2] >= col_right - 1.5 * hh and abs(first["bbox"][0] - p["x0"]) <= 1.0 * hh
+                    and abs(first["char_h"] - hh) <= 0.2 * hh and 0 <= first["bbox"][1] - last["bbox"][3] <= 2.0 * hh
+                    and not LIST_ITEM.match(first["text"])):
+                p["lines"] += c["lines"]
+                p["x1"] = max(p["x1"], c["x1"])
+                continue
+        joined.append(c)
     out = []
-    for ls in blocks.values():
-        bb = (min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls), max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls))
-        out.append({"type": 0, "bbox": bb, "lines": ls})
+    for cols in [joined]:
+        for c in cols:
+            ls = [{"bbox": ln["bbox"], "dir": (1.0, 0.0), "spans": [{"text": ln["text"], "size": round(ln["char_h"] / GLYPH_HEIGHT, 1),
+                                                                      "bbox": ln["bbox"]}]} for ln in c["lines"]]
+            bb = (min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls), max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls))
+            out.append({"type": 0, "bbox": bb, "lines": ls})
     return {"blocks": out}
 
 
@@ -387,6 +465,24 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
             out.obstacles.append(r)
 
     in_table = lambda ln: any(t.contains(centre(ln)) for t in out.tables)
+    # answer lines: a fill-in template (「＿＿愈＿＿愈＿＿。」: blanks in the text, a line along its foot) was drawn to fit its
+    # characters at their own size; written bigger with zhuyin they would no longer sit on it, so it stays as it is
+    hlines = [rect(g) for g in merged.values() if g[3] - g[1] <= 2 and g[2] - g[0] >= 6 and not on_edge(g)]
+
+    raw_ink = inkimg.tobytes()                       # ink before the text was masked out: a line running under the characters
+
+    def template(ln) -> bool:
+        """Characters that sit on an answer line which runs on past them (「＿＿愈＿＿」), unlike a label beside its blank."""
+        x0, y0, x1, y1 = ln["bbox"]
+        hh = ln["char_h"]
+        cx0, cx1 = max(0, int((x0 - 0.3 * hh) * k)), min(w - 1, int((x1 + 0.3 * hh) * k))   # from just left to just right of it
+        # rows just below the characters (not their own bottom strokes, which the thickening makes look like a line)
+        rows = range(max(0, int((y1 + 0.12 * hh) * k)), min(h - 1, int((y1 + 0.5 * hh) * k)) + 1)
+        under = cx1 > cx0 and any(sum(1 for x in range(cx0, cx1 + 1) if raw_ink[y * w + x]) >= 0.85 * (cx1 - cx0 + 1) for y in rows)
+        runs_on = any(y0 + 0.3 * hh <= r.y0 <= y1 + 0.6 * hh and r.x1 >= x0 - 0.6 * hh and r.x0 <= x1 + 0.6 * hh
+                      and (r.x0 <= x0 - 1.5 * hh or r.x1 >= x1 + 1.5 * hh) for r in hlines)
+        return under and runs_on
+
     paras = {}
     for ln in lines:
         paras.setdefault((ln["block"], ln["para"]), []).append(ln)
@@ -396,9 +492,9 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         around = [solid[y * w + x] for y in range(y0, y1 + 1) for x in range(x0, x1 + 1) if not text_mask[y * w + x]]
         busy = bool(around) and sum(around) / len(around) > BUSY_SHARE
         zy = any(BOPOMOFO.search(l["text"]) for l in ls)
-        if busy or zy or any(in_table(l) for l in ls):
+        if busy or zy or any(in_table(l) or template(l) for l in ls):
             out.kept_lines += ls
-            if not any(in_table(l) for l in ls):          # text in a table is counted with the table
+            if not any(in_table(l) or template(l) for l in ls):   # text in a table is counted with the table; a template is no puzzle
                 out.kept_regions += 1
             continue
         for l in ls:
@@ -452,13 +548,14 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
     pictures = {}
     for no in page_numbers:
         pictures[no] = page_picture(doc[no - 1])
-    result = {"lines": {}, "sent": 0, "over_budget": [], "failed": []}
+    result = {"lines": {}, "angles": {}, "sent": 0, "over_budget": [], "failed": []}
     todo = []
     for no in page_numbers:
         key = picture_key(pictures[no])
         hit = lookup(key)
         if hit is not None:
             result["lines"][no] = hit["lines"]
+            result["angles"][no] = hit.get("angle", 0.0)
         elif len(todo) < budget:
             todo.append((no, key))
         else:
@@ -467,20 +564,46 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
     def one(item):
         no, key = item
         try:
-            return no, key, lines_from_vision(client.annotate(pictures[no]))
+            resp = client.annotate(pictures[no])
+            angle = skew_angle(resp)
+            angle = angle if SKEW_MIN <= abs(angle) <= SKEW_MAX else 0.0
+            return no, key, {"lines": lines_from_vision(resp, angle=angle), "angle": angle}
         except Exception:
             return no, key, None
     done = 0
     if todo:
         tick("ocr", 0, len(todo))
     with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
-        for no, key, lines in pool.map(one, todo):
+        for no, key, got in pool.map(one, todo):
             result["sent"] += 1
             done += 1
             tick("ocr", done, len(todo))
-            if lines is None:
+            if got is None:
                 result["failed"].append(no)
                 continue
-            result["lines"][no] = lines
-            store(key, {"lines": lines})
+            result["lines"][no], result["angles"][no] = got["lines"], got["angle"]
+            store(key, got)
     return result
+
+
+def straighten_pages(in_path: str, out_path: str, angles: Dict[int, float]) -> None:
+    """A copy of the PDF with the tilted scanned pages turned straight (rendered at OCR_DPI and rotated; the corners that
+    come into view are filled with the colour of the scan's edge)."""
+    from PIL import Image
+    with fitz.open(in_path) as doc:
+        for no, angle in angles.items():
+            if not angle:
+                continue
+            page = doc[no - 1]
+            rect = page.rect
+            pix = page.get_pixmap(dpi=OCR_DPI, alpha=False)
+            im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            edge = [im.getpixel((x, y)) for x in range(0, im.width, 7) for y in (2, im.height - 3)]
+            fill = tuple(sorted(c[i] for c in edge)[len(edge) // 2] for i in range(3))
+            im = im.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=fill)
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=88)
+            new = doc.new_page(pno=no - 1, width=rect.width, height=rect.height)
+            new.insert_image(new.rect, stream=buf.getvalue())
+            doc.delete_page(no)
+        doc.save(out_path, garbage=3, deflate=True)
