@@ -29,9 +29,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 
 from app.config import Settings
-from app.limits import FirestoreLimiter, InMemoryLimiter, RateLimited
+from app.limits import FirestoreLimiter, FirestoreMonthlyBudget, InMemoryLimiter, InMemoryMonthlyBudget, RateLimited
 from app.log import log_event
-from app.runner import ConvertError, run_conversion
+from app.runner import REFUND_CODES, ConvertError, run_conversion
 from app.storage import GcsStorage, LocalStorage
 from zhuyin.layout import LayoutOptions
 from zhuyin.pipeline import MODES
@@ -131,6 +131,32 @@ class PageCache:
         self.items.move_to_end(key)
         self.items[key] = (hit[0], time.monotonic() + self.ttl)
         return hit[0]
+class OcrCache:
+    """What the recognition service read on a scanned page, found by the SHA-256 of the page picture sent, kept in this
+    instance's memory for a few minutes (never on disk or in storage), so changing the numbers in the preview, or converting
+    after previewing, doesn't send the same page again (author's decision 2026-12-26)."""
+
+    def __init__(self, ttl: float = 600, max_items: int = 400):
+        self.ttl, self.max_items = ttl, max_items
+        self.items = collections.OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key: str):
+        with self.lock:
+            now = time.monotonic()
+            for k in [k for k, (_, exp) in self.items.items() if exp < now]:
+                del self.items[k]
+            hit = self.items.get(key)
+            return hit[0] if hit else None
+
+    def put(self, key: str, data) -> None:
+        with self.lock:
+            self.items[key] = (data, time.monotonic() + self.ttl)
+            self.items.move_to_end(key)
+            while len(self.items) > self.max_items:
+                self.items.popitem(last=False)
+
+
 PREVIEW_PER_HOUR = 200                           # a wide safety cap per IP and instance, only to stop scripts hammering the preview (previews don't use the daily conversion quota)
 
 
@@ -184,6 +210,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return InMemoryLimiter(per_ip, global_limit, cfg.ip_secret)
 
     limiter = make_limiter(cfg.daily_limit_per_ip, cfg.daily_limit_global, "convert")
+    # Scanned pages: recognised by Cloud Vision within a site-wide number of pages a month
+    ocr = {"project": cfg.gcp_project, "token_cmd": cfg.ocr_token_cmd} if cfg.ocr_backend == "vision" else None
+    ocr_budget = None
+    if ocr is not None:
+        ocr_budget = (FirestoreMonthlyBudget(cfg.ocr_monthly_pages, "ocr") if cfg.limiter_backend == "firestore"
+                      else InMemoryMonthlyBudget(cfg.ocr_monthly_pages))
+    ocr_cache = OcrCache()
     slots = asyncio.Semaphore(cfg.concurrency)
     feedback_limiter = make_limiter(cfg.feedback_daily_limit_per_ip, cfg.feedback_daily_limit_global, "feedback")
     feedback_lock = threading.Lock()
@@ -284,7 +317,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 task = asyncio.ensure_future(asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=on_validated,
-                    options=layout_opts, mode=mode, on_progress=on_progress if progress == "1" else None))
+                    options=layout_opts, mode=mode, on_progress=on_progress if progress == "1" else None,
+                    ocr=ocr, ocr_budget=ocr_budget, ocr_cache=ocr_cache))
             except BaseException:
                 slots.release()
                 raise
@@ -300,7 +334,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                            else "今天的服務量已經到上限，請明天再來")
                     return fail("rate_limited", msg, 429, {"resets_at": resets, "scope": e.scope})
                 except ConvertError as e:
-                    if e.code == "scanned_pdf":                  # not a real conversion: don't charge the daily quota
+                    if e.code in REFUND_CODES:                  # not a real conversion: don't charge the daily quota
                         try:
                             await asyncio.to_thread(limiter.refund, ip)
                         except Exception:
@@ -324,6 +358,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 notes = result["notes"]
                 fields.update(result="success", output_pages=result["output_pages"], output_bytes=len(data),
                               tables=notes["tables_kept_as_image"], kept_as_image=notes["regions_kept_as_image"],
+                              scanned_pages=len(notes.get("scanned_pages", [])),
                               duration_ms=int((time.monotonic() - started) * 1000))
                 log_event("INFO", **fields)
                 return JSONResponse({
@@ -462,17 +497,20 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 work = asyncio.ensure_future(asyncio.to_thread(
                     run_conversion, in_path, out_path, pages, timeout=cfg.convert_timeout_sec,
                     validate_timeout=cfg.validate_timeout_sec, start_method=cfg.mp_start, on_validated=lambda info: None,
-                    options=layout_opts, mode=mode, cancel=cancel))
+                    options=layout_opts, mode=mode, cancel=cancel, ocr=ocr, ocr_budget=ocr_budget, ocr_cache=ocr_cache))
                 while not work.done():
                     await asyncio.wait({work}, timeout=0.25)
                     if not work.done() and await request.is_disconnected():
                         cancel.set()
-                await work
+                result = await work
+                if result["notes"].get("scanned_pages"):
+                    keep["X-Scanned"] = "1"             # the page says its text was read by the computer and may have mistakes
             except ConvertError as e:
                 if e.code == "cancelled":
                     return Response(status_code=499)
-                if e.code != "scanned_pdf":
+                if e.code not in REFUND_CODES:
                     return _error(e.code, e.message, e.status, e.details)
+                keep["X-Scan"] = e.code                 # why a scanned page is shown as it is (the page explains it)
                 # A page that is only a picture: in a real conversion it is copied into the output as it is, so show it as it is
                 # (a page with neither text nor pictures is skipped by a real conversion: say so instead of showing a blank sheet)
                 with fitz.open(in_path) as src:

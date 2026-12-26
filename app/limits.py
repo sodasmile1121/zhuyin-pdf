@@ -118,3 +118,78 @@ class FirestoreLimiter:
                     txn.set(ref, {"count": data["count"] - 1, "expires_at": expires})
 
         run(self.db.transaction())
+
+
+def _this_month():
+    now = datetime.now(TAIPEI)
+    nxt = (now.replace(day=1) + timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return now.strftime("%Y%m"), nxt
+
+
+class InMemoryMonthlyBudget:
+    """Pages a month for one costly service (scanned-page recognition), site-wide. take(n) grants what is left, up to n;
+    give_back(n) returns what was granted but not used. One process only (local development and tests)."""
+
+    def __init__(self, monthly: int):
+        self.monthly = monthly
+        self._used = {}
+        self._lock = threading.Lock()
+
+    def take(self, n: int) -> int:
+        month, _ = _this_month()
+        with self._lock:
+            used = self._used.get(month, 0)
+            granted = max(0, min(n, self.monthly - used))
+            self._used = {month: used + granted}
+            return granted
+
+    def give_back(self, n: int) -> None:
+        if n <= 0:
+            return
+        month, _ = _this_month()
+        with self._lock:
+            self._used[month] = max(0, self._used.get(month, 0) - n)
+
+
+class FirestoreMonthlyBudget:
+    """Same interface, shared by all instances: one document per month (with expires_at for the TTL policy)."""
+
+    COLLECTION = "ratelimits"
+
+    def __init__(self, monthly: int, scope: str, client=None):
+        if client is None:
+            from google.cloud import firestore
+            client = firestore.Client()
+        from google.cloud import firestore as _fs
+        self.db, self.monthly, self.scope = client, monthly, scope
+        self._transactional = _fs.transactional
+
+    def _ref(self):
+        month, nxt = _this_month()
+        return self.db.collection(self.COLLECTION).document(f"{self.scope}-{month}"), nxt + timedelta(days=35)
+
+    def take(self, n: int) -> int:
+        ref, expires = self._ref()
+        monthly = self.monthly
+
+        @self._transactional
+        def run(txn):
+            used = (ref.get(transaction=txn).to_dict() or {}).get("count", 0)
+            granted = max(0, min(n, monthly - used))
+            if granted:
+                txn.set(ref, {"count": used + granted, "expires_at": expires})
+            return granted
+
+        return run(self.db.transaction())
+
+    def give_back(self, n: int) -> None:
+        if n <= 0:
+            return
+        ref, expires = self._ref()
+
+        @self._transactional
+        def run(txn):
+            used = (ref.get(transaction=txn).to_dict() or {}).get("count", 0)
+            txn.set(ref, {"count": max(0, used - n), "expires_at": expires})
+
+        run(self.db.transaction())

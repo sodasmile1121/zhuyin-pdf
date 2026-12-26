@@ -13,6 +13,15 @@ from zhuyin.pipeline import convert_pdf
 
 
 RESTRICTED_MESSAGE = "這份 PDF 的出版者設定了禁止修改或複製，所以沒辦法加注音"
+SCAN_ERRORS = {
+    # what a file whose text would have come from scanned pages ends with, when no text was found to write back
+    "scan_needs_keep": ("掃描檔目前只能用「保留原頁」或「純文字」加注音，請換一種版面再試", 422),
+    "ocr_quota": ("這個月的掃描檔辨識額度已經用完了，下個月 1 號會恢復；有文字的 PDF 還是可以轉換", 429),
+    "ocr_failed": ("掃描檔的文字辨識暫時失敗了，請稍後再試", 503),
+    "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上、表格裡或已經有注音，目前沒辦法加注音", 422),
+    "scanned_pdf": ("這份 PDF 沒有找到可以加注音的文字（可能是純圖片）", 422),
+}
+REFUND_CODES = {"scanned_pdf"} | set(SCAN_ERRORS)       # not a real conversion: the daily quota is given back
 
 
 class ConvertError(Exception):
@@ -21,7 +30,9 @@ class ConvertError(Exception):
         self.code, self.message, self.status, self.details = code, message, status, details or {}
 
 
-def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Optional[LayoutOptions] = None, mode: str = "keep") -> None:
+def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Optional[LayoutOptions] = None, mode: str = "keep",
+           ocr: Optional[dict] = None) -> None:
+    """ocr: {"project": ...} when scanned pages may be recognised (Cloud Vision); None: scans are refused as before."""
     try:
         import fitz
         try:
@@ -40,11 +51,18 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             conn.send(("error", "corrupt_pdf", "這個檔案打不開，可能不是 PDF 或已經損壞", {}))
             return
         total = len(doc)
-        doc.close()
         selected = parse_page_selection(pages, total)
-        conn.send(("validated", {"total_pages": total, "selected": len(selected)}))
-        if conn.recv() != "go":
+        scan_pages = []
+        if ocr is not None:
+            from zhuyin.scan_ocr import needs_ocr
+            scan_pages = [no for no in selected if needs_ocr(doc[no - 1])]
+        doc.close()
+        conn.send(("validated", {"total_pages": total, "selected": len(selected),
+                                 "scan_pages": len(scan_pages) if mode != "reflow" else 0}))
+        go = conn.recv()
+        if not (isinstance(go, tuple) and go[0] == "go"):
             return
+        budget = go[1]
         last = [0.0]
 
         def progress(stage, done, total):              # at most a few messages a second: the parent passes them on to the page
@@ -53,7 +71,38 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
                 last[0] = now
                 conn.send(("progress", stage, done, total))
 
-        conn.send(("ok", convert_pdf(in_path, out_path, pages, options, mode, progress)))
+        scans, ocr_info = None, {"sent": 0, "over_budget": [], "failed": [], "found": 0}
+        if scan_pages and mode != "reflow":
+            from zhuyin.scan_ocr import VisionClient, recognise_pages
+
+            def lookup(key):                           # the parent keeps what was recognised (in memory, for a few minutes)
+                conn.send(("ocr_get", key))
+                return conn.recv()
+
+            def store(key, data):
+                conn.send(("ocr_put", key, data))
+            with fitz.open(in_path) as d:
+                r = recognise_pages(d, scan_pages, VisionClient(ocr.get("project", ""), ocr.get("token_cmd", "")),
+                                    lookup, store, budget, progress)
+            conn.send(("ocr_used", r["sent"]))
+            scans = {no: lines for no, lines in r["lines"].items() if lines}
+            ocr_info = {"sent": r["sent"], "over_budget": r["over_budget"], "failed": r["failed"], "found": len(scans)}
+        elif ocr is not None:
+            conn.send(("ocr_used", 0))
+        try:
+            result = convert_pdf(in_path, out_path, pages, options, mode, progress, scans)
+        except ScannedPdfError:
+            code = ("scan_needs_keep" if mode == "reflow" and ocr is not None and _has_scans(in_path, selected) else
+                    "scan_no_plain_text" if ocr_info["found"] else
+                    "ocr_quota" if ocr_info["over_budget"] else
+                    "ocr_failed" if ocr_info["failed"] else
+                    "scanned_pdf")
+            message = SCAN_ERRORS[code][0] if ocr is not None else "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔"
+            conn.send(("error", code, message, {}))
+            return
+        result["notes"]["ocr_over_budget"] = ocr_info["over_budget"]
+        result["notes"]["ocr_failed"] = ocr_info["failed"]
+        conn.send(("ok", result))
     except PageSelectionError as e:
         conn.send(("error", e.code, str(e), e.details))
     except ScannedPdfError as e:
@@ -64,8 +113,15 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
         conn.close()
 
 
+def _has_scans(path: str, selected) -> bool:
+    import fitz
+    from zhuyin.scan_ocr import needs_ocr
+    with fitz.open(path) as d:
+        return any(needs_ocr(d[no - 1]) for no in selected)
+
+
 _STATUS = {"corrupt_pdf": 400, "encrypted": 400, "restricted": 400, "page_selection_invalid": 422, "too_many_pages": 422,
-           "scanned_pdf": 422, "server_error": 500}
+           "scanned_pdf": 422, "server_error": 500, **{k: v[1] for k, v in SCAN_ERRORS.items()}}
 
 
 def _recv(parent, proc, deadline: float, cancel=None):
@@ -88,25 +144,44 @@ def _recv(parent, proc, deadline: float, cancel=None):
 
 def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,
                    start_method: str, on_validated: Callable[[dict], None], options: Optional[LayoutOptions] = None,
-                   mode: str = "keep", on_progress: Optional[Callable[[str, int, int], None]] = None, cancel=None) -> dict:
-    """cancel: a threading.Event; once set (the page that asked went away) the child is stopped and ConvertError("cancelled") raised."""
+                   mode: str = "keep", on_progress: Optional[Callable[[str, int, int], None]] = None, cancel=None,
+                   ocr: Optional[dict] = None, ocr_budget=None, ocr_cache=None) -> dict:
+    """cancel: a threading.Event; once set (the page that asked went away) the child is stopped and ConvertError("cancelled") raised.
+    ocr: {"project": ...} to recognise scanned pages; ocr_budget (take/give_back) caps the pages sent a month;
+    ocr_cache (get/put) keeps what was recognised, so the same page is not sent twice."""
     ctx = mp.get_context(start_method)
     parent, child = ctx.Pipe()
-    proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages, options, mode), daemon=True)
+    proc = ctx.Process(target=_child, args=(child, in_path, out_path, pages, options, mode, ocr), daemon=True)
     proc.start()
     child.close()
     start = time.monotonic()
+    granted, used = 0, None
     try:
         msg = _recv(parent, proc, start + validate_timeout, cancel)
         on_validated(msg[1])                          # e.g. spend daily quota; raises if over the limit
-        parent.send("go")
+        wanted = msg[1].get("scan_pages", 0) if ocr is not None else 0
+        granted = ocr_budget.take(wanted) if (wanted and ocr_budget is not None) else wanted
+        parent.send(("go", granted))
         while True:
             msg = _recv(parent, proc, start + timeout, cancel)
-            if msg[0] != "progress":
+            if msg[0] == "progress":
+                if on_progress:
+                    on_progress(msg[1], msg[2], msg[3])
+            elif msg[0] == "ocr_get":
+                parent.send(ocr_cache.get(msg[1]) if ocr_cache is not None else None)
+            elif msg[0] == "ocr_put":
+                if ocr_cache is not None:
+                    ocr_cache.put(msg[1], msg[2])
+            elif msg[0] == "ocr_used":
+                used = msg[1]
+            else:
                 return msg[1]
-            if on_progress:
-                on_progress(msg[1], msg[2], msg[3])
     finally:
+        if granted and ocr_budget is not None and used is not None and granted > used:
+            try:
+                ocr_budget.give_back(granted - used)  # what was set aside but not sent (pages found in the cache, a failure)
+            except Exception:
+                pass
         parent.close()
         if proc.is_alive():
             proc.terminate()

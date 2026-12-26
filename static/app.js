@@ -112,10 +112,6 @@ function showError(err) {
   show("status", false);
   $("go").dataset.busy = "0";
   setText($("error-text"), err.message || "發生了預期之外的錯誤，請稍後再試");
-  const wish = $("scan-wish");
-  wish.hidden = err.code !== "scanned_pdf";
-  wish.disabled = false;
-  wish.textContent = "希望支援掃描檔";
   show("error", true);
   track("convert_fail", { reason: err.code || "client" });
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
@@ -147,10 +143,18 @@ function showResult(body) {
   $("result-text").textContent = `轉換完成，共 ${body.output_pages} 頁`;      // no thumbnail: the preview beside it already shows the result
   const notes = [];
   // what got no zhuyin, by kind only (no page numbers: the preview shows the pages; author's choice 2026-12-25)
+  // pages that stayed a picture: in 保留原頁 and 純文字 a scan has been read, so those are pictures without text (or scans
+  // the month's recognition didn't cover); 圖上文下 doesn't read scans
   const tables = !!body.notes.tables_kept_as_image, pictures = (body.notes.image_only_pages || []).length > 0;
-  if (tables && pictures) notes.push("表格、掃描檔或純圖片頁都不會加注音，其餘頁面已加好");
-  else if (pictures) notes.push("掃描檔或純圖片頁不會加注音，其餘頁面已加好");
+  const reflow = body.mode === "reflow";
+  const pic = reflow ? "掃描檔或純圖片頁" : "純圖片頁";
+  if (tables && pictures) notes.push(`表格和${pic}都不會加注音，其餘頁面已加好`);
+  else if (pictures) notes.push(`${pic}不會加注音，其餘頁面已加好`);
   else if (tables) notes.push("表格內的文字不會加注音");
+  if (reflow && pictures) notes.push("掃描頁要加注音，請改用「保留原頁」或「純文字」");
+  if ((body.notes.scanned_pages || []).length) notes.push("掃描頁的字是電腦辨識出來的，可能有錯字，請家長或老師確認");
+  if ((body.notes.ocr_over_budget || []).length) notes.push("這個月的掃描檔辨識額度用完了，有些掃描頁沒有加注音");
+  if ((body.notes.ocr_failed || []).length) notes.push("有些掃描頁辨識失敗，沒有加注音，請稍後再試一次");
   if (body.notes.regions_kept_as_image) notes.push("少數看不懂的區域（例如封面的弧形文字）保留原樣");
   if (body.notes.blank_pages_skipped.length) notes.push("空白頁已略過");
   const box = $("result-note");                           // one note per line, each broken only between clauses
@@ -239,6 +243,14 @@ function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); 
 // sub / subTotal: which of the output pages of the source page is on show (one source page can need several output pages)
 const pv = { doc: null, file: null, total: 0, page: 1, sub: 1, subTotal: 1, timer: null, ctl: null, seq: 0, cache: new Map(), nOf: new Map(), ids: new Map(), prectl: null, preKey: "", net: null };
 const PV_CACHE_MAX = 60;
+// why a scanned page is shown as it is (the server says it in the X-Scan header)
+const SCAN_NOTES = {
+  scan_needs_keep: "掃描頁要用「保留原頁」或「純文字」才會加注音",
+  ocr_quota: "這個月的掃描檔辨識額度用完了，這一頁會照原樣放進成品",
+  ocr_failed: "這一頁的文字辨識失敗了，請稍後再試",
+  scan_no_plain_text: "這一頁的字都在圖片上、表格裡或已經有注音，會照原樣放進成品",
+  scanned_pdf: "這一頁是純圖片，會照原樣放進成品，不加注音",
+};
 const PV_PREFETCH_DELAY = 1200;      // ms the numbers must stay put before the next page is fetched ahead
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
@@ -346,7 +358,8 @@ function pvFetch(doc, page, sub, query, signal) {
     }
     const n = Number(resp.headers.get("X-Output-Pages")) || 1;
     const got = Number(resp.headers.get("X-Output-Page")) || 1;          // the server clamps a request past the last page
-    const entry = { url: URL.createObjectURL(await resp.blob()), n, sub: got, imageOnly: !!resp.headers.get("X-Image-Only") };
+    const entry = { url: URL.createObjectURL(await resp.blob()), n, sub: got, imageOnly: !!resp.headers.get("X-Image-Only"),
+                    scanned: !!resp.headers.get("X-Scanned"), scan: resp.headers.get("X-Scan") || "" };
     pv.nOf.set(`${page}|${query}`, n);                                   // how many output pages this page makes, at these settings
     if (got !== sub && !pv.cache.has(pvKey(page, got, query))) pv.cache.set(pvKey(page, got, query), Promise.resolve(entry));
     return entry;
@@ -407,8 +420,12 @@ async function pvRender() {
     $("pv-img").src = e.url; $("pv-img").hidden = false;
     pv.shown = true;
     const sel = pvSelected();
+    $("pv-pane").classList.toggle("scan", e.scanned || !!e.scan);   // a scan can't use 圖上文下: the hint recommending it goes
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
-      : e.imageOnly ? "這一頁是掃描檔或純圖片，會照原樣放進成品，不加注音"
+      : e.scan ? (SCAN_NOTES[e.scan] || SCAN_NOTES.scanned_pdf)
+      : e.imageOnly ? "這一頁是純圖片，會照原樣放進成品，不加注音"
+      : e.scanned && e.n > 1 ? `這一頁是掃描檔，字是電腦辨識的，可能有錯字（排成了 ${e.n} 頁，這是第 ${pv.sub} 頁）`
+      : e.scanned ? "這一頁是掃描檔，字是電腦辨識的，可能有錯字"
       : e.n > 1 ? `這一頁排成了 ${e.n} 頁，這是第 ${pv.sub} 頁` : "");
     // fetch what "next" will show while the user looks at this page, once the numbers have stayed put for a moment
     // (a fetch started while the user is still changing them would only make the next picture wait)
@@ -510,7 +527,7 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
   // the pictures while reading), writing the pages with zhuyin ("write") the rest (measured 2026-12-25).
   const readShare = /(^|&)mode=keep(&|$)/.test(layoutQuery || "") || !/(^|&)mode=/.test(layoutQuery || "") ? 35 : 70;
   const streamed = () => (xhr.getResponseHeader("Content-Type") || "").includes("ndjson");
-  let seen = 0, final = null;
+  let seen = 0, final = null, base = 0;          // base: the share of the bar the recognition of scanned pages took
   const eat = () => {
     const t = xhr.responseText;
     let nl;
@@ -524,8 +541,11 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
         if (!total) continue;
         const at = Math.min(done + 1, total);
         bar.classList.remove("indeterminate");
-        if (stage === "write") { bar.value = Math.round(readShare + (100 - readShare) * done / total); setText(text, `正在加注音：第 ${at} / ${total} 頁`); }
-        else { bar.value = Math.round(readShare * (stage === "read" ? done : 0) / total); setText(text, `正在讀取頁面：第 ${at} / ${total} 頁`); }
+        // reading the text of scanned pages (a second or so a page) comes first and takes the first 40% of the bar
+        const rest = (v) => base + (100 - base) * v / 100;
+        if (stage === "ocr") { base = 40; bar.value = Math.round(40 * done / total); setText(text, `正在辨識掃描頁的文字：第 ${at} / ${total} 頁`); }
+        else if (stage === "write") { bar.value = Math.round(rest(readShare + (100 - readShare) * done / total)); setText(text, `正在加注音：第 ${at} / ${total} 頁`); }
+        else { bar.value = Math.round(rest(readShare * (stage === "read" ? done : 0) / total)); setText(text, `正在讀取頁面：第 ${at} / ${total} 頁`); }
       } else if ("status" in m) final = m;
     }
   };
@@ -546,8 +566,9 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
         const orig = (p) => pageMap[p - 1];
         resp.source_pages = resp.source_pages.map(orig);
         resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
-        resp.notes.image_only_pages = (resp.notes.image_only_pages || []).map(orig);
+        for (const k of ["image_only_pages", "scanned_pages", "ocr_over_budget", "ocr_failed"]) resp.notes[k] = (resp.notes[k] || []).map(orig);
       }
+      resp.mode = ((layoutQuery || "").match(/(?:^|&)mode=(\w+)/) || [])[1] || "keep";
       showResult(resp); refresh();
     } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試" });
   };
@@ -557,11 +578,6 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
 $("go").addEventListener("click", convert);
 $("download").addEventListener("click", () => track("download"));
-$("scan-wish").addEventListener("click", () => {
-  track("scan_support_click");
-  $("scan-wish").disabled = true;
-  $("scan-wish").textContent = "收到了，謝謝你！";
-});
 $("partial").addEventListener("change", () => { refresh(); if ($("partial").checked) $("pages").focus(); });
 $("pages").addEventListener("input", refresh);
 const drop = $("drop");

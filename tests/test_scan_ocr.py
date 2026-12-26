@@ -1,0 +1,239 @@
+"""Scanned pages: the recognition answer turned into lines, the scan's tables and pictures, both layouts, and the API
+(monthly budget, cache, errors). Cloud Vision is never called: a fake answers with the text layer of the page the scan was
+made from (a perfect recognition), so the tests check our side of the work."""
+import os
+import re
+import tempfile
+
+import fitz
+import pytest
+
+import tests.test_api as t
+import zhuyin.scan_ocr as so
+from app.config import Settings
+from app.limits import InMemoryMonthlyBudget
+from app.main import create_app
+from fastapi.testclient import TestClient
+from zhuyin.pipeline import convert_pdf
+
+SENT = "小熊撐著一把又大又紅的雨傘，慢慢地走回家。"
+BOPOMOFO = "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ"
+han = lambda text: "".join(re.findall(r"[\u4e00-\u9fff]", text))      # the characters, without the zhuyin between them
+
+
+def _source(lines=(SENT,), table=False, picture=False) -> fitz.Document:
+    """A text page (A4) to make a scan of: lines of text, optionally a bordered table with text and a solid picture."""
+    doc = fitz.open()
+    p = doc.new_page()
+    y = 90
+    for text in lines:
+        p.insert_text((60, y), text, fontname="china-t", fontsize=14)
+        y += 40
+    if table:
+        for i in range(4):
+            p.draw_line((60, 400 + 30 * i), (420, 400 + 30 * i), width=0.8)
+        for x in (60, 180, 300, 420):
+            p.draw_line((x, 400), (x, 490), width=0.8)
+        for i, word in enumerate(("春天", "夏天")):
+            p.insert_text((70, 420 + 30 * i), word, fontname="china-t", fontsize=12)
+            p.insert_text((190, 420 + 30 * i), "溫暖", fontname="china-t", fontsize=12)
+    if picture:
+        p.draw_rect(fitz.Rect(300, 600, 520, 760), color=None, fill=(0.2, 0.4, 0.7))
+    return doc
+
+
+def _scan_of(src: fitz.Document) -> fitz.Document:
+    """The same pages as pictures only (no text layer), as a scanner would make them."""
+    out = fitz.open()
+    for page in src:
+        pix = page.get_pixmap(dpi=200)
+        p = out.new_page(width=page.rect.width, height=page.rect.height)
+        p.insert_image(p.rect, stream=pix.tobytes("png"))
+    return out
+
+
+def _vision_answer(page) -> dict:
+    """What a perfect Cloud Vision would answer for a picture of this page at OCR_DPI: one paragraph per text line."""
+    k = so.OCR_DPI / 72.0
+    paras = []
+    for b in page.get_text("rawdict")["blocks"]:
+        for l in b.get("lines", []):
+            syms = [c for s in l["spans"] for c in s["chars"] if c["c"].strip()]
+            if not syms:
+                continue
+            symbols = [{"text": c["c"], "boundingBox": {"vertices": [
+                {"x": int(c["bbox"][0] * k), "y": int(c["bbox"][1] * k)}, {"x": int(c["bbox"][2] * k), "y": int(c["bbox"][1] * k)},
+                {"x": int(c["bbox"][2] * k), "y": int(c["bbox"][3] * k)}, {"x": int(c["bbox"][0] * k), "y": int(c["bbox"][3] * k)}]}}
+                for c in syms]
+            symbols[-1]["property"] = {"detectedBreak": {"type": "LINE_BREAK"}}
+            paras.append({"words": [{"symbols": symbols}]})
+    return {"fullTextAnnotation": {"pages": [{"blocks": [{"blockType": "TEXT", "paragraphs": [p]} for p in paras]}], "text": ""}}
+
+
+class FakeVision:
+    """Answers from the text pages the scans were made from; counts its calls in a file (the work runs in a child process)."""
+
+    def __init__(self, sources, log):
+        self.answers = {}
+        for src in sources:
+            scan = _scan_of(src)
+            for sp, page in zip(scan, src):
+                self.answers[so.picture_key(so.page_picture(sp))] = _vision_answer(page)
+        self.log = log
+
+    def annotate(self, picture):
+        with open(self.log, "a") as f:
+            f.write("call\n")
+        return self.answers[so.picture_key(picture)]
+
+
+def _lines_for(src):
+    return {i + 1: so.lines_from_vision(_vision_answer(p)) for i, p in enumerate(src)}
+
+
+# ---------------- reading the answer ----------------
+
+def _answer(rows):
+    """rows: [(text, x0, y0, char width)] -> a Vision answer at OCR_DPI with one paragraph holding all rows (row by row)."""
+    k = so.OCR_DPI / 72.0
+    symbols = []
+    for text, x0, y0, w in rows:
+        for i, c in enumerate(text):
+            x = x0 + i * w
+            symbols.append({"text": c, "boundingBox": {"vertices": [{"x": int(x * k), "y": int(y0 * k)}, {"x": int((x + w * 0.9) * k), "y": int(y0 * k)},
+                                                                    {"x": int((x + w * 0.9) * k), "y": int((y0 + 14) * k)}, {"x": int(x * k), "y": int((y0 + 14) * k)}]}})
+        symbols[-1]["property"] = {"detectedBreak": {"type": "LINE_BREAK"}}
+    return {"fullTextAnnotation": {"pages": [{"blocks": [{"blockType": "TEXT", "paragraphs": [{"words": [{"symbols": symbols}]}]}]}]}}
+
+
+def test_blank_between_brackets_comes_back_as_spaces_and_punctuation_turns_fullwidth():
+    lines = so.lines_from_vision(_answer([("一道,彩虹(", 60, 100, 15), (")。", 60 + 7 * 15 + 60, 100, 15)]))
+    assert len(lines) == 1 and re.fullmatch("一道，彩虹（　{4,6}）。", lines[0]["text"]), lines
+
+
+def test_side_by_side_rows_stay_apart_but_times_keep_their_colon():
+    lines = so.lines_from_vision(_answer([("左邊的字", 60, 100, 15), ("右邊的字", 330, 100, 15), ("早上7:30集合", 60, 130, 15)]))
+    assert [l["text"] for l in lines] == ["左邊的字", "右邊的字", "早上7:30集合"]
+
+
+def test_list_items_are_paragraphs_of_their_own():
+    lines = so.lines_from_vision(_answer([("1.第一題要寫", 60, 100, 15), ("2.第二題要寫", 60, 130, 15)]))
+    assert len(so.text_dict(lines)["blocks"]) == 2
+
+
+# ---------------- the scan ----------------
+
+def test_scan_analysis_finds_the_table_and_the_picture():
+    src = _source(lines=(SENT,), table=True, picture=True)
+    scan = _scan_of(src)
+    layout = so.analyse_scan(scan[0], _lines_for(src)[1])
+    assert len(layout.tables) == 1
+    assert any(r.contains(fitz.Point(400, 680)) for r in layout.obstacles)                  # the picture
+    assert {l["text"] for l in layout.kept_lines} >= {"春天", "夏天"}                         # table text stays as it is
+    assert [l["text"] for l in layout.lines] == [SENT]
+
+
+def test_needs_ocr_only_for_pages_without_text():
+    src = _source()
+    assert not so.needs_ocr(src[0])
+    assert so.needs_ocr(_scan_of(src)[0])
+
+
+def _convert(doc, scans, mode):
+    d = tempfile.mkdtemp()
+    path, out = os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf")
+    doc.save(path)
+    r = convert_pdf(path, out, mode=mode, scans=scans)
+    return r, fitz.open(out)
+
+
+def test_keep_page_writes_the_scanned_text_back_with_zhuyin():
+    src = _source(lines=(SENT, "大家一起走回家。"), table=True)
+    r, out = _convert(_scan_of(src), _lines_for(src), "keep")
+    text = "".join(p.get_text() for p in out)
+    assert "小熊撐著" in han(text) and any(c in text for c in BOPOMOFO)
+    assert "春天" not in han(text)                                       # the table stays a picture
+    assert r["notes"]["scanned_pages"] == [1] and r["notes"]["tables_kept_as_image"] == 1
+    # the old text is covered with the paper colour: the rewritten text is the only dark ink where it stood
+    sample = out[0].get_pixmap(dpi=36, colorspace=fitz.csGRAY)
+    assert sample.pixel(int(500 * 0.5), int(86 * 0.5))[0] > 200     # right of the new text, where the old line ran (white now)
+
+
+def test_text_only_layout_uses_the_scanned_text():
+    src = _source(lines=(SENT,))
+    r, out = _convert(_scan_of(src), _lines_for(src), "text")
+    assert "小熊撐著" in han(out[0].get_text()) and r["notes"]["scanned_pages"] == [1]
+    assert not out[0].get_images()
+
+
+# ---------------- the API ----------------
+
+class ScanApi(t.ApiTest):
+    monthly = 50
+
+    def setUp(self):
+        super().setUp()
+        self.log = os.path.join(self.tmp.name, "vision_calls")
+        self.srcs = [_source(lines=(SENT,)), _source(lines=("大家一起走回家。",))]
+        fake = FakeVision(self.srcs, self.log)
+        orig = so.VisionClient.annotate
+        so.VisionClient.annotate = lambda _self, picture: fake.annotate(picture)
+        self.addCleanup(setattr, so.VisionClient, "annotate", orig)
+        self.settings = Settings(storage_dir=os.path.join(self.tmp.name, "results"), mp_start="fork", daily_limit_per_ip=5,
+                                 daily_limit_global=0, ocr_backend="vision", ocr_monthly_pages=self.monthly)
+        self.client = TestClient(create_app(self.settings))
+
+    def scanned(self, i=0):
+        return _scan_of(self.srcs[i]).tobytes()
+
+    def calls(self):
+        return open(self.log).read().count("call") if os.path.exists(self.log) else 0
+
+
+class TestScanApi(ScanApi):
+    def test_scanned_file_is_converted(self):
+        r = self.client.post("/api/convert", content=self.scanned(), headers=t.PDF)
+        assert r.status_code == 200, r.text
+        assert r.json()["notes"]["scanned_pages"] == [1]
+
+    def test_preview_then_convert_sends_the_page_once(self):
+        for q in ("font_pt=18", "font_pt=24"):
+            r = self.client.post("/api/preview?" + q, content=self.scanned(), headers=t.PDF)
+            assert r.status_code == 200 and r.headers.get("x-scanned") == "1", r.text
+        assert self.client.post("/api/convert", content=self.scanned(), headers=t.PDF).status_code == 200
+        assert self.calls() == 1
+
+    def test_picture_on_top_layout_asks_for_another_layout(self):
+        r = self.client.post("/api/convert?mode=reflow", content=self.scanned(), headers=t.PDF)
+        assert r.status_code == 422 and self.error_code(r) == "scan_needs_keep"
+        assert self.calls() == 0
+
+    def test_recognition_failure_is_reported_and_the_daily_quota_given_back(self):
+        so.VisionClient.annotate = lambda _self, picture: (_ for _ in ()).throw(RuntimeError("down"))
+        for _ in range(6):                                  # more than the daily limit of 5: refunded each time
+            r = self.client.post("/api/convert", content=self.scanned(), headers=t.PDF)
+            assert r.status_code == 503 and self.error_code(r) == "ocr_failed", r.text
+
+
+class TestScanBudget(ScanApi):
+    monthly = 1
+
+    def test_month_used_up(self):
+        assert self.client.post("/api/convert", content=self.scanned(0), headers=t.PDF).status_code == 200
+        r = self.client.post("/api/convert", content=self.scanned(1), headers=t.PDF)
+        assert r.status_code == 429 and self.error_code(r) == "ocr_quota"
+        assert self.calls() == 1
+
+
+def test_monthly_budget_grants_what_is_left():
+    b = InMemoryMonthlyBudget(5)
+    assert b.take(3) == 3 and b.take(3) == 2 and b.take(1) == 0
+    b.give_back(2)
+    assert b.take(4) == 2
+
+
+def test_production_refuses_the_development_token_command(monkeypatch):
+    for k, v in {"ZHUYIN_ENV": "production", "ZHUYIN_OCR": "vision", "ZHUYIN_OCR_TOKEN_CMD": "gcloud auth print-access-token"}.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(RuntimeError, match="ZHUYIN_OCR_TOKEN_CMD"):
+        Settings().check_production()

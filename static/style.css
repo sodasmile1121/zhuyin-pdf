@@ -157,7 +157,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-frame:has(.pv-img[hidden]) .pv-note:not(.bad) { color: #a3b0a7; }
 .pv-note.bad { color: var(--red); }
 .mode-hint { margin: 6px 0 0; font-size: .8rem; color: var(--muted); text-align: center; }     /* right above the layout buttons */
-.a-preview.idle .mode-hint { visibility: hidden; }
+.a-preview.scan .mode-hint, .a-preview.idle .mode-hint { visibility: hidden; }
 .pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
 .pv-btn { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; border: 1px solid var(--green); border-radius: 10px; background: #fff; color: var(--green-dark); cursor: pointer; }
 .pv-btn:disabled { opacity: .4; cursor: default; }

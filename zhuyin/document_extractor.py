@@ -75,10 +75,11 @@ def _is_edge_noise(text: str, bbox, page_h: float) -> bool:
 DUP_OFFSET_PT = 4.0   # Text with identical content and an offset within this value is treated as drawn twice for bold/shadow
 
 
-def _text_blocks(page) -> List[TextBlock]:
+def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
+    """data: the page's text in the structure of page.get_text("dict") when it doesn't come from the PDF (a scanned page)."""
     blocks = []
     kept_lines = []   # (normalised text, bbox): lines already kept, used to filter duplicate drawing
-    for b in page.get_text("dict")["blocks"]:
+    for b in (data or page.get_text("dict"))["blocks"]:
         if b.get("type") != 0:
             continue
         # First filter isolated digits at the page edges (page numbers, prices, barcodes) line by line, then build the paragraph text
@@ -425,10 +426,12 @@ def _bordered_tables(page) -> List[tuple]:
 
 
 def extract_document(path: str, log: Optional[list] = None, pages: Optional[str] = None,
-                     info: Optional[dict] = None, progress=None) -> List[PageContent]:
+                     info: Optional[dict] = None, progress=None, scans: Optional[dict] = None) -> List[PageContent]:
     """Return the page contents in output order.
     pages: source PDF page numbers to convert (e.g. "1-5, 8"); None means all (limit: see page_selection.MAX_PAGES).
-    If log is given, every fallback region kept as an image (bordered tables included) is recorded in it."""
+    If log is given, every fallback region kept as an image (bordered tables included) is recorded in it.
+    scans: {page number: recognised lines} for scanned pages (zhuyin.scan_ocr); their text is used like a text layer
+    (lines that already carry zhuyin are left out)."""
     tick = progress or (lambda *a: None)
     result: List[PageContent] = []
     with fitz.open(path) as doc:
@@ -444,7 +447,11 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             tick("read", sum(1 for p in selected if p <= n), len(selected))
             W, H = page.rect.width, page.rect.height
             mid = W / 2
-            raw = _text_blocks(page)
+            if scans and (n + 1) in scans:
+                from zhuyin.scan_ocr import BOPOMOFO, text_dict
+                raw = _text_blocks(page, text_dict([ln for ln in scans[n + 1] if not BOPOMOFO.search(ln["text"])]))
+            else:
+                raw = _text_blocks(page)
             table_rects = _bordered_tables(page)
             in_rect = lambda t, r: r[0] <= (t.bbox[0] + t.bbox[2]) / 2 <= r[2] and r[1] <= (t.bbox[1] + t.bbox[3]) / 2 <= r[3]
             in_table = lambda t: any(in_rect(t, r) for r in table_rects)

@@ -11,14 +11,15 @@ MODES = ("keep", "reflow", "text")   # keep: the original page with zhuyin writt
 
 
 def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None,
-                mode: str = "keep", progress=None) -> dict:
+                mode: str = "keep", progress=None, scans: Optional[dict] = None) -> dict:
     """Uploaded PDF -> PDF with zhuyin (re-laid-out, images kept).
     pages: page numbers of the source PDF to convert, e.g. "1-5, 8, 10-12"; None means all (at most 30 selected pages, otherwise PageSelectionError is raised).
     progress(stage, done, total), if given, hears how far the work is: "read" pages, then "write" pages.
+    scans: {page number: recognised lines} for scanned pages (zhuyin.scan_ocr.recognise_pages); not used by "reflow".
     Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages, pages that are only a picture)."""
     annotate = lambda text: get_pinyin([text])[0]
     if mode == "keep":
-        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options, progress)
+        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options, progress, scans)
         return {
             "status": "success",
             "preview": r["first_text"][:PREVIEW_CHARS],
@@ -31,10 +32,12 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
                 "regions_kept_as_image": r["regions"],
                 "blank_pages_skipped": r["blank"],
                 "image_only_pages": r["image_only"],
+                "scanned_pages": sorted(p for p in (scans or {}) if p in r["selected"] and p not in r["image_only"] and p not in r["blank"]),
             },
         }
     info, log = {}, []
-    content = extract_document(input_path, log=log, pages=pages, info=info, progress=progress)   # scanned files raise ScannedPdfError
+    content = extract_document(input_path, log=log, pages=pages, info=info, progress=progress,
+                               scans=scans if mode == "text" else None)   # scanned files raise ScannedPdfError
     if progress:
         progress("read", len(info["selected_pages"]), len(info["selected_pages"]))
     with_text = {pc.src_no for pc in content if pc.texts}
@@ -60,5 +63,6 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
             "regions_kept_as_image": 0 if mode == "text" else sum(1 for r in log if r["reason"] != "有框線表格"),
             "blank_pages_skipped": [p for p in info["selected_pages"] if p not in with_content],
             "image_only_pages": image_only,
+            "scanned_pages": sorted(p for p in (scans or {}) if mode == "text" and p in with_text),
         },
     }

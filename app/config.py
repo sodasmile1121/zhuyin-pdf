@@ -40,6 +40,14 @@ class Settings:
     source_url: str = field(default_factory=lambda: os.environ.get("ZHUYIN_SOURCE_URL", "https://github.com/sodasmile1121/zhuyin-pdf"))
     # Umami Cloud website ID (a UUID). When empty, no analytics script is loaded at all.
     umami_website_id: str = field(default_factory=lambda: os.environ.get("ZHUYIN_UMAMI_WEBSITE_ID", "").strip())
+    # Scanned pages: "vision" (Google Cloud Vision reads their text) or "off" (scans are refused as before)
+    ocr_backend: str = field(default_factory=lambda: os.environ.get("ZHUYIN_OCR", "off").strip())
+    # Site-wide pages a month sent to the recognition service (Cloud Vision: the first 1000 a month are free)
+    ocr_monthly_pages: int = field(default_factory=lambda: _int("ZHUYIN_OCR_MONTHLY_PAGES", 950))
+    # Locally, a person's gcloud login needs a project to bill the recognition to; on Cloud Run the service account's own project is used
+    gcp_project: str = field(default_factory=lambda: os.environ.get("ZHUYIN_GCP_PROJECT", "").strip())
+    # Local development only: a command printing an access token for the recognition service (e.g. "gcloud auth print-access-token")
+    ocr_token_cmd: str = field(default_factory=lambda: os.environ.get("ZHUYIN_OCR_TOKEN_CMD", "").strip())
     production: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_ENV", "") == "production")
     trust_proxy_header: bool = field(default_factory=lambda: os.environ.get("ZHUYIN_TRUST_PROXY", "") == "1")
     ip_secret: str = field(default_factory=lambda: os.environ.get("ZHUYIN_IP_SECRET", "").strip() or os.urandom(16).hex())
@@ -60,6 +68,12 @@ class Settings:
             problems.append("ZHUYIN_LIMITER_BACKEND=firestore is required (in-memory counters are per instance)")
         if not self.daily_limit_per_ip or not self.daily_limit_global:
             problems.append("ZHUYIN_DAILY_LIMIT_PER_IP and ZHUYIN_DAILY_LIMIT_GLOBAL must be non-zero")
+        if self.ocr_backend not in ("off", "vision"):
+            problems.append("ZHUYIN_OCR must be 'off' or 'vision'")
+        if self.ocr_token_cmd:
+            problems.append("ZHUYIN_OCR_TOKEN_CMD is for local development only (Cloud Run uses its service account)")
+        if self.ocr_backend == "vision" and self.ocr_monthly_pages <= 0:
+            problems.append("ZHUYIN_OCR_MONTHLY_PAGES must be positive when ZHUYIN_OCR=vision (it caps the cost)")
         if not self.trust_proxy_header:
             problems.append("ZHUYIN_TRUST_PROXY=1 is required (otherwise every visitor shares the proxy's IP and the per-IP limit)")
         if problems:

@@ -39,15 +39,21 @@ class _Block:
     lines: list = None
 
 
-def _page_blocks(page) -> list:
+def _page_blocks(page, scan=None) -> list:
     """Text blocks to rewrite, in reading order. On a landscape page with text on both halves (a spread) each half is
     handled on its own, so a line in the left column is never joined with one in the right column.
+    scan: a scanned page's ScanLayout (zhuyin.scan_ocr): its white-paper lines are the text, its tables the tables.
     Returns ([(block, (x0, x1) of its half)], bboxes of the bordered tables, number of other regions left as they are)."""
-    raw = _text_blocks(page)
-    tables = _bordered_tables(page)
+    if scan is not None:
+        from zhuyin.scan_ocr import text_dict
+        raw = _text_blocks(page, text_dict(scan.lines))
+        tables = [tuple(r) for r in scan.tables]
+    else:
+        raw = _text_blocks(page)
+        tables = _bordered_tables(page)
     inside = lambda t, r: r[0] <= (t.bbox[0] + t.bbox[2]) / 2 <= r[2] and r[1] <= (t.bbox[1] + t.bbox[3]) / 2 <= r[3]
     texts, fallback = _merge_char_blocks([t for t in raw if not any(inside(t, r) for r in tables)])
-    kept = len(fallback) + sum(1 for t in texts if t.vertical or t.rotated)
+    kept = len(fallback) + sum(1 for t in texts if t.vertical or t.rotated) + (scan.kept_regions if scan is not None else 0)
     texts = [t for t in texts if not (t.vertical or t.rotated)]     # vertical text stays as it is: written across, it would not fit its narrow column
     W, H = page.rect.width, page.rect.height
     mid = W / 2
@@ -65,16 +71,23 @@ def _page_blocks(page) -> list:
     return out, tables, kept
 
 
-def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures: list = ()) -> fitz.Rect:
+def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures: list = (), frames: list = (),
+          scan: bool = False) -> fitz.Rect:
     """Grow the block's box to the right (to the edge of its half of the page, the next block or a picture beside it) and down
-    (to the next block or picture below). A picture the text already sits on (a full-page illustration) is no obstacle."""
+    (to the next block or picture below). A picture the text already sits on (a full-page illustration) is no obstacle.
+    frames: thin outlines on a scan (a speech bubble, an answer box): text inside one stays inside it."""
     x0, y0, x1, y1 = b.bbox
     hx0, hx1 = half
     beside = lambda o: o.bbox[1] < y1 and o.bbox[3] > y0
-    pic_beside = [p for p in pictures if p.y0 < y1 and p.y1 > y0 and p.x0 >= x1 - 1]
+    # a thin line beside the text (the blank after 「姓名：」) doesn't stop it growing to the right; only downwards
+    pic_beside = [p for p in pictures if p.y0 < y1 and p.y1 > y0 and p.x0 >= x1 - 1 and not (scan and p.height <= 5)]
     right = min([o.bbox[0] - GAP for o in others if o is not b and beside(o) and o.bbox[0] >= x1 - 1] +
                 [p.x0 - GAP for p in pic_beside] + [hx1 - EDGE])
     left = max([o.bbox[2] + GAP for o in others if o is not b and beside(o) and o.bbox[2] <= x0 + 1] + [hx0 + EDGE])
+    centre = fitz.Point((x0 + x1) / 2, (y0 + y1) / 2)
+    frame = min((f for f in frames if f.contains(centre)), key=lambda f: f.get_area(), default=None)
+    if frame is not None:
+        right, left = min(right, frame.x1 - GAP / 2), max(left, frame.x0 + GAP / 2)
     if b.column:                                  # a page with two text columns: stay inside this block's column
         if b.column[1] is not None:
             right = min(right, b.column[1] - GAP / 2)
@@ -89,7 +102,8 @@ def _grow(b: TextBlock, others: List[TextBlock], half: tuple, H: float, pictures
     # grow down until the next text below the *grown* width (so the region never runs into a block beside it lower down)
     below = lambda o: o.bbox[1] >= y1 - 1 and o.bbox[0] < x1 and o.bbox[2] > x0
     bottom = min([o.bbox[1] - GAP for o in others if o is not b and below(o)] +
-                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0] + [H - EDGE])
+                 [p.y0 - GAP for p in pictures if p.y0 >= y1 - 1 and p.x0 < x1 and p.x1 > x0] + [H - EDGE] +
+                 ([frame.y1 - GAP / 2] if frame is not None else []))
     return fitz.Rect(x0, y0, max(x1, x0 + 40), max(bottom, y1))
 
 
@@ -112,11 +126,14 @@ def _chunks(ts, opts, text: str, size: float, region: fitz.Rect, text_below: boo
     return chunks
 
 
-def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None, tables: list = (), images: bool = True) -> list:
+def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None, tables: list = (), images: bool = True,
+                pictures: list = None) -> list:
     """Vertical bands (y0, y1) of the column x0..x1 (default: the whole width) that no sizeable picture or bordered table covers
-    (pictures narrower than a quarter of the column, or outside it, don't count; a table anywhere across the column does)."""
+    (pictures narrower than a quarter of the column, or outside it, don't count; a table anywhere across the column does).
+    pictures: the pictures to use instead of the page's images (a scan: the drawings found on it, not the scan itself)."""
     x1 = W if x1 is None else x1
-    taken = sorted([(max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (i["bbox"] for i in (page.get_image_info() if images else []))
+    found = [tuple(r) for r in pictures] if pictures is not None else [i["bbox"] for i in page.get_image_info()]
+    taken = sorted([(max(EDGE, r[1]), min(H - EDGE, r[3])) for r in (found if images else [])
                     if min(r[2], x1) - max(r[0], x0) >= (x1 - x0) * 0.25 and r[3] > r[1]] +
                    [(max(EDGE, t.y0), min(H - EDGE, t.y1)) for t in tables if min(t.x1, x1) > max(t.x0, x0)])
     free, y = [], EDGE
@@ -148,14 +165,17 @@ def _line_text(ln) -> str:
     return "".join(t.text for t in ln)
 
 
-def _background(doc: fitz.Document, n: int, blocks: List[TextBlock]) -> fitz.Document:
-    """The source page with the rewritten text removed (pictures and drawings kept)."""
+def _background(doc: fitz.Document, n: int, blocks: List[TextBlock], erase: list = ()) -> fitz.Document:
+    """The source page with the rewritten text removed (pictures and drawings kept).
+    erase: (rect, colour) of text that is part of the picture (a scan): covered with the paper colour around it."""
     bg = fitz.open()
     bg.insert_pdf(doc, from_page=n, to_page=n)
     p = bg[0]
     for b in blocks:
         p.add_redact_annot(fitz.Rect(b.bbox), fill=False)
     p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+    for rect, colour in erase:
+        p.draw_rect(rect, color=None, fill=colour, overlay=True)
     return bg
 
 
@@ -167,11 +187,13 @@ def _looks_blank(page) -> bool:
 
 
 def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
-                     options: LayoutOptions = None, progress: Callable = None) -> dict:
+                     options: LayoutOptions = None, progress: Callable = None, scans: dict = None) -> dict:
     """Returns counts (output pages per kept source page), selected, total_pages, first_text, tables, regions,
     image_only (pages with pictures but no text, copied as they are) and blank (pages with neither, left out).
     Raises ScannedPdfError when none of the selected pages has text.
-    progress(stage, done, total), if given, is told how far the work is: stage "read" (finding the text), then "write"."""
+    progress(stage, done, total), if given, is told how far the work is: stage "read" (finding the text), then "write".
+    scans: {page number: recognised lines} for scanned pages (zhuyin.scan_ocr); their text on white paper is covered
+    and written back with zhuyin, the rest of the scan (pictures, tables, text on pictures) stays as it is."""
     tick = progress or (lambda *a: None)
     register_fonts()
     opts = options or LayoutOptions()
@@ -183,17 +205,21 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
         selected = parse_page_selection(pages, len(doc))
         info.update(selected=selected, total_pages=len(doc))
         all_sizes = []
-        per_page, tables_on, kept_on = {}, {}, {}
+        per_page, tables_on, kept_on, scan_on = {}, {}, {}, {}
         for k, no in enumerate(selected):
             tick("read", k, len(selected))
-            blocks, tables, n_kept = _page_blocks(doc[no - 1])
+            if scans and no in scans:
+                from zhuyin.scan_ocr import analyse_scan
+                scan_on[no] = analyse_scan(doc[no - 1], scans[no])
+            blocks, tables, n_kept = _page_blocks(doc[no - 1], scan_on.get(no))
             # a table is kept as it is, so text must not be written over it; a "table" that overlaps text we rewrite, or covers
             # much of the page, is a frame find_tables mistook for one (a slide's border, a box around the page) and is no obstacle
             per_page[no] = blocks
             kept_on[no] = len(tables) + n_kept           # tables and regions left as they are: such a page is not "only a picture"
             area = doc[no - 1].rect.width * doc[no - 1].rect.height
+            # (a table found on a scan is a real one, its text already left out: a tilted scan may make it touch a line below)
             tables_on[no] = [fitz.Rect(r) for r in tables if fitz.Rect(r).get_area() <= TABLE_OBSTACLE_MAX * area
-                             and not any(fitz.Rect(r).intersects(fitz.Rect(t.bbox)) for t, _ in blocks)]
+                             and (no in scan_on or not any(fitz.Rect(r).intersects(fitz.Rect(t.bbox)) for t, _ in blocks))]
             info["tables"] += len(tables)
             info["regions"] += n_kept
             all_sizes += [b.size for b, _ in blocks for _ in range(max(1, len(b.text)))]
@@ -220,8 +246,14 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     info["blank"].append(no)
                     counts.append(0)
                 continue
-            pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
-                        if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
+            scan = scan_on.get(no)
+            if scan is not None:                         # a scan is one big picture: what counts are the drawings found on it
+                pictures = [r for r in scan.obstacles if r.get_area() >= 0.002 * W * H or max(r.width, r.height) >= 20]
+                pictures += scan.frames                  # a frame keeps the text outside it out (the text inside stays inside)
+            else:
+                pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
+                            if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
+            scan_pics = list(pictures) if scan is not None else None
             pictures += tables_on[no]                    # a bordered table stays as it is on the page: text must not be written over it
             # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
             blocks = []
@@ -230,7 +262,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 size = opts.body_pt * ratio
                 if ratio > 1:
                     size = min(size, max(opts.body_pt, HEADING_MAX_PT))
-                blocks.append(_Block(t, _grow(t, texts, half, H, pictures), size))
+                blocks.append(_Block(t, _grow(t, texts, half, H, pictures, scan.frames if scan is not None else (), scan is not None), size))
 
             # 1. In place: blocks keep their spot until the first one that doesn't fit its region (after shrinking a little)
             per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
@@ -278,12 +310,12 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 min_band = 2.5 * opts.body_pt * opts.line_height
 
                 def bands(x0, x1):
-                    free = _free_bands(page, W, H, x0, x1, tables_on[no])
+                    free = _free_bands(page, W, H, x0, x1, tables_on[no], pictures=scan_pics)
                     tall = [(a, b) for a, b in free if b - a >= min_band]
                     if tall and sum(b - a for a, b in free) >= 0.4 * (H - 2 * EDGE):
                         return tall
                     # (nearly) all picture, or no band tall enough: write on top of the pictures, but never on a bordered table
-                    hard = _free_bands(page, W, H, x0, x1, tables_on[no], images=False)
+                    hard = _free_bands(page, W, H, x0, x1, tables_on[no], images=False, pictures=scan_pics)
                     for need in (min_band, opts.body_pt * opts.line_height + 2 * PAD):
                         ok = [(a, b) for a, b in hard if b - a >= need]
                         if ok:
@@ -345,7 +377,13 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 per_out = lined_up if len(lined_up) <= len(wide) else wide
             n_out = len(per_out)
 
-            bg = _background(doc, no - 1, texts)
+            erase = []
+            if scan is not None:                         # the scanned text that is written back: covered with the paper colour
+                for i, ln in enumerate(scan.lines):
+                    c = fitz.Point((ln["bbox"][0] + ln["bbox"][2]) / 2, (ln["bbox"][1] + ln["bbox"][3]) / 2)
+                    if any((fitz.Rect(t.bbox) + (-1, -1, 1, 1)).contains(c) for t in texts):
+                        erase.append((fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5, 1.5), scan.paper[i]))
+            bg = _background(doc, no - 1, texts, erase)
             sample = bg[0].get_pixmap(dpi=BUSY_DPI, colorspace=fitz.csGRAY, alpha=False)
             buf = io.BytesIO()
             c = canvas.Canvas(buf, pagesize=(W, H))
