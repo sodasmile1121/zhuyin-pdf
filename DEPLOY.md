@@ -37,7 +37,9 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregi
 ```
 
 Cloud Vision reads the text of scanned pages (`ZHUYIN_OCR=vision`). The first 1000 pages a month are free; the app sends
-at most `ZHUYIN_OCR_MONTHLY_PAGES` (default 950) a month, counted in Firestore (`ratelimits/ocr-YYYYMM`).
+at most `ZHUYIN_OCR_MONTHLY_PAGES` (default 950) a month, counted in Firestore (`ratelimits/ocr-YYYYMM`). The live
+service runs with 10000 (author's decision 2026-12-27, while the free-trial credit lasts: at most about USD 13.5 a month;
+the trial ends 2027-03-22 and the account must be upgraded before then or the project is suspended).
 
 ## 2. Private results bucket (24 h)
 
