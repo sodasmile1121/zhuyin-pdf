@@ -14,7 +14,9 @@ import fitz
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 
-from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_tables, _merge_char_blocks, _ordered_paragraphs, _text_blocks)
+from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_table_cells, _merge_char_blocks, _ordered_paragraphs,
+                                       _text_blocks)
+from zhuyin.pdf_service import clean_text
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -39,18 +41,23 @@ class _Block:
     lines: list = None
 
 
-def _page_blocks(page, scan=None) -> list:
+def _page_blocks(page, scan=None, grid: list = None) -> list:
     """Text blocks to rewrite, in reading order. On a landscape page with text on both halves (a spread) each half is
     handled on its own, so a line in the left column is never joined with one in the right column.
     scan: a scanned page's ScanLayout (zhuyin.scan_ocr): its white-paper lines are the text, its tables the tables.
-    Returns ([(block, (x0, x1) of its half)], bboxes of the bordered tables, number of other regions left as they are)."""
+    Returns ([(block, (x0, x1) of its half)], bboxes of the bordered tables, number of other regions left as they are).
+    grid: a list that receives [(table bbox, [cell rects])] of the tables whose cells are known."""
     if scan is not None:
         from zhuyin.scan_ocr import text_dict
         raw = _text_blocks(page, text_dict(scan.lines))
         tables = [tuple(r) for r in scan.tables]
+        found = [(tuple(t), list(cells)) for t, cells in scan.table_cells]
     else:
         raw = _text_blocks(page)
-        tables = _bordered_tables(page)
+        found = _bordered_table_cells(page)
+        tables = [bbox for bbox, _ in found]
+    if grid is not None:
+        grid.extend(found)
     inside = lambda t, r: r[0] <= (t.bbox[0] + t.bbox[2]) / 2 <= r[2] and r[1] <= (t.bbox[1] + t.bbox[3]) / 2 <= r[3]
     texts, fallback = _merge_char_blocks([t for t in raw if not any(inside(t, r) for r in tables)])
     kept = len(fallback) + sum(1 for t in texts if t.vertical or t.rotated) + (scan.kept_regions if scan is not None else 0)
@@ -162,6 +169,55 @@ def _needs_backing(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
     return mean < LIGHT_MIN or std > CALM_MAX
 
 
+TABLE_MIN_SCALE = 0.5      # text in a table cell may shrink to half its size to fit the cell; a cell that still can't take it stays
+
+
+def _cell_texts(page, grid: list, scan=None) -> list:
+    """The text of each cell of each table: [(table rect, [{"cell", "text", "size", "src", "rects", "paper"}])].
+    src: where the text stood (its position in the cell is kept); rects: what to cover; paper: the colour around it (scans)."""
+    if scan is None:
+        lines = []
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                if abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0:
+                    continue                                     # rotated text stays as it is
+                text = "".join(sp["text"] for sp in l["spans"])
+                if text.strip(" \u3000"):
+                    lines.append((fitz.Rect(l["bbox"]), text, max(sp["size"] for sp in l["spans"]), None))
+    else:
+        from zhuyin.scan_ocr import GLYPH_HEIGHT
+        lines = [(fitz.Rect(ln["bbox"]), ln["text"], ln["char_h"] / GLYPH_HEIGHT, paper) for ln, paper in scan.table_lines]
+    centre = lambda r: fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+    out = []
+    for trect, cells in grid:
+        items = []
+        for c in cells:
+            cell = fitz.Rect(c)
+            mine = sorted((l for l in lines if cell.contains(centre(l[0]))), key=lambda l: (round(l[0].y0 / 3), l[0].x0))
+            text = clean_text("".join(t for _r, t, _s, _p in mine)).strip(" \u3000")
+            if not text:
+                continue
+            src = fitz.Rect(mine[0][0])
+            for r, *_ in mine[1:]:
+                src |= r
+            items.append({"cell": cell, "text": text, "size": max(sz for _r, _t, sz, _p in mine), "src": src,
+                          "rects": [r for r, *_ in mine], "paper": mine[0][3]})
+        out.append((fitz.Rect(trect), items))
+    return out
+
+
+def _fit_cell(ts, opts, text: str, size: float, cell: fitz.Rect):
+    """The lines of text set in the cell at this size, or None when they don't fit: [(line, height)]."""
+    inner = cell + (1.5, 1.5, -1.5, -1.5)
+    lines = ts._break_lines(ts._tokens(text, size), inner.width - 2 * PAD, size)
+    lh = size * opts.line_height
+    hs = [lh if any(t.kind == "han" for t in ln) else lh * LINE_HEIGHT_PLAIN / LINE_HEIGHT_ANNOTATED for ln in lines]
+    need = sum(hs[:-1]) + size * INK_HEIGHT + 2 * PAD
+    if not lines or need > inner.height or max(sum(t.width for t in ln) for ln in lines) > inner.width - 2 * PAD + size:
+        return None
+    return list(zip(lines, hs))
+
+
 def _dark(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
     """True when the background under rect is dark (black text on it could not be read)."""
     k = BUSY_DPI / 72.0
@@ -253,13 +309,15 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
         selected = parse_page_selection(pages, len(doc))
         info.update(selected=selected, total_pages=len(doc))
         all_sizes = []
-        per_page, tables_on, kept_on, scan_on = {}, {}, {}, {}
+        per_page, tables_on, kept_on, scan_on, cells_on = {}, {}, {}, {}, {}
+        table_sizes = []                                 # the body size comes from the text outside tables (theirs is often smaller)
         for k, no in enumerate(selected):
             tick("read", k, len(selected))
             if scans and no in scans:
                 from zhuyin.scan_ocr import analyse_scan
                 scan_on[no] = analyse_scan(doc[no - 1], scans[no])
-            blocks, tables, n_kept = _page_blocks(doc[no - 1], scan_on.get(no))
+            grid = []
+            blocks, tables, n_kept = _page_blocks(doc[no - 1], scan_on.get(no), grid)
             # a table is kept as it is, so text must not be written over it; a "table" that overlaps text we rewrite, or covers
             # much of the page, is a frame find_tables mistook for one (a slide's border, a box around the page) and is no obstacle
             per_page[no] = blocks
@@ -268,11 +326,18 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             # (a table found on a scan is a real one, its text already left out: a tilted scan may make it touch a line below)
             tables_on[no] = [fitz.Rect(r) for r in tables if fitz.Rect(r).get_area() <= TABLE_OBSTACLE_MAX * area
                              and (no in scan_on or not any(fitz.Rect(r).intersects(fitz.Rect(t.bbox)) for t, _ in blocks))]
-            info["tables"] += len(tables)
+            # the text in the cells of the tables (those that are real tables, not frames): written back in its cell
+            real = [g for g in grid if any(fitz.Rect(g[0]) == r for r in tables_on[no])]
+            cells_on[no] = _cell_texts(doc[no - 1], real, scan_on.get(no))
+            info["tables"] += len(tables) - len(real)    # tables whose cells are written into are counted below, if a cell is left
             info["regions"] += n_kept
             all_sizes += [b.size for b, _ in blocks for _ in range(max(1, len(b.text)))]
+            table_sizes += [it["size"] for _t, items in cells_on[no] for it in items for _ in range(len(it["text"]))]
             if blocks and not info["first_text"]:
                 info["first_text"] = blocks[0][0].text
+            elif not info["first_text"] and any(items for _t, items in cells_on[no]):
+                info["first_text"] = next(it["text"] for _t, items in cells_on[no] for it in items)
+        all_sizes = all_sizes or table_sizes
         if not all_sizes:
             raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
         body = sorted(all_sizes)[len(all_sizes) // 2]
@@ -284,7 +349,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             W, H = page.rect.width, page.rect.height
             placed = per_page[no]
             texts = [t for t, _ in placed]
-            if not texts:                                # nothing to annotate: a picture is copied as it is, a blank page is left out
+            if not texts and not any(items for _t, items in cells_on[no]):   # nothing to annotate: copied as it is / left out
                 if not _looks_blank(page):
                     out.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
                     if not kept_on[no]:                  # a page of tables is reported as tables, not as a picture
@@ -323,7 +388,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             in_place = []                                    # (block, its box on the first output page)
             for i, b in enumerate(blocks):
                 chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
-                if len(chunks) == 2 and len(chunks[1]) <= SMALL_OVERFLOW_LINES:   # only a few lines too many: shrink a little (down to 75%)
+                # only a few lines too many (even when not one line fits above the text below): shrink a little (down to 75%)
+                if len(chunks) > 1 and sum(len(c) for c in chunks[1:]) <= SMALL_OVERFLOW_LINES:
                     # (a scanned worksheet is set tight around its own small print: there it may shrink to 60%)
                     for f in (0.95, 0.9, 0.85, 0.8, 0.75) + ((0.7, 0.65, 0.6) if scan is not None else ()):
                         smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region, b.region.y1 < H - EDGE - 0.5)
@@ -462,6 +528,46 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                             xe = min(max(r.x1, end + 4 + 0.9 * (r.x1 - x1b)), nxt - 8)
                             if end + 10 < xe:
                                 blanks.append((end + 4, foot, xe))
+            # the text of the tables' cells, written back in its cell: one size for a table where it can (the biggest at which
+            # every cell takes its text, down to half), else cell by cell; a cell that can't take its text stays as it is
+            covered = []
+            for trect, items in cells_on[no]:
+                if not items:
+                    continue
+                base = []
+                for it in items:
+                    ratio = min(SIZE_RATIO_MAX, max(SIZE_RATIO_MIN, it["size"] / body))
+                    base.append(min(opts.body_pt * ratio, max(opts.body_pt, HEADING_MAX_PT)) if ratio > 1 else opts.body_pt * ratio)
+                scales = [1 - 0.05 * i for i in range(int((1 - TABLE_MIN_SCALE) / 0.05) + 1)]
+                common = next((f for f in scales if all(_fit_cell(ts, opts, it["text"], b0 * f, it["cell"]) for it, b0 in zip(items, base))), None)
+                left_out = False
+                for it, b0 in zip(items, base):
+                    fs = [common] if common else scales
+                    got = next(((b0 * f, _fit_cell(ts, opts, it["text"], b0 * f, it["cell"])) for f in fs
+                                if _fit_cell(ts, opts, it["text"], b0 * f, it["cell"])), None)
+                    if got is None:
+                        left_out = True                  # too much for its cell even at half size: stays as it is
+                        continue
+                    size, lines = got
+                    cell, src = it["cell"], it["src"]
+                    inner = cell + (1.5, 1.5, -1.5, -1.5)
+                    widths = [sum(t.width for t in ln) for ln, _ in lines]
+                    tall = sum(h for _, h in lines[:-1]) + size * INK_HEIGHT
+                    # where it stood: centred in its cell stays centred; otherwise it starts where it started
+                    centred = abs((src.x0 + src.x1) / 2 - (cell.x0 + cell.x1) / 2) < 0.15 * cell.width
+                    top = min(max((src.y0 + src.y1) / 2 - tall / 2, inner.y0 + PAD), inner.y1 - PAD - tall)
+                    if centred:
+                        per_out[0].append((inner.x0, top - PAD, inner.width, lines, size, "center", False))
+                    else:
+                        x0 = min(max(src.x0 - PAD, inner.x0), inner.x1 - max(widths) - 2 * PAD)
+                        per_out[0].append((x0, top - PAD, inner.width, lines, size, "left", False))
+                    covered += [(r, it["paper"]) for r in it["rects"]]
+                if left_out:
+                    info["tables"] += 1
+            if scan is not None:
+                erase += [(fitz.Rect(r) + (-1.5, -1.5, 1.5, 1.5), paper or (1, 1, 1)) for r, paper in covered]
+            else:
+                texts = texts + [TextBlock(text="", size=0, bbox=tuple(r)) for r, _p in covered]
             bg = _background(doc, no - 1, texts, erase)
             sample = bg[0].get_pixmap(dpi=BUSY_DPI, colorspace=fitz.csGRAY, alpha=False)
             buf = io.BytesIO()

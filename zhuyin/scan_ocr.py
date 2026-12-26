@@ -424,6 +424,8 @@ class ScanLayout:
     paper: Dict[int, tuple] = field(default_factory=dict)      # per rewritten line (index in lines): the paper colour under it (0-1 RGB)
     kept_regions: int = 0
     picture_page: bool = False                                 # a picture to the page's edges (a picture book): text goes on it
+    table_cells: List[tuple] = field(default_factory=list)     # [(table rect, [cell rects])] found from the table's lines
+    table_lines: List[tuple] = field(default_factory=list)     # [(line, paper colour)]: the text in the tables
 
 
 def analyse_scan(page, lines: List[dict]) -> ScanLayout:
@@ -597,6 +599,16 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         if not any(t.contains(centre(ls[0])) for t in out.tables):
             out.obstacles.append(fitz.Rect(min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls),
                                            max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls)))
+    grey = big.convert("L")
+    faint = ImageChops.subtract(grey.filter(ImageFilter.MaxFilter(9)), grey).point(lambda v: 1 if v >= 5 else 0).tobytes()
+    # the cells of each table, from its ruled lines (rows / columns that are nearly all ink across the table), and its text
+    for t in out.tables:
+        cells = _grid_cells(t, faint, bw, bh, bk)
+        if cells:
+            out.table_cells.append((t, cells))
+    for ln in lines:
+        if in_table(ln):
+            out.table_lines.append((ln, _paper_around(ln, cell, px, text_mask, ink, w, paper)))
     # a picture book's page: the picture runs to the page's edges (a worksheet or an article has white margins). Such a
     # page is treated like a picture-book PDF, where the illustration is one big picture: the text is written on it (with
     # the backing where needed) instead of keeping clear of every cloud and tree (author's decision 2026-12-26)
@@ -605,6 +617,37 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
               for i in (y * w + x,)]
     out.picture_page = bool(border) and sum(solid[i] for i in border) / len(border) >= PICTURE_PAGE_EDGE
     return out
+
+
+def _grid_cells(rect, faint: bytes, bw, bh, bk) -> list:
+    """The cells of a ruled table on a scan: its lines are rows and columns of the table that are a little darker than what
+    lies just around them (hairlines of 0.1 pt are only a shade darker than the paper) nearly all the way across (a row or
+    column either side counts too: a line may be a little off straight); a row of text has gaps between its characters."""
+    x0, x1 = max(0, int(rect.x0 * bk)), min(bw - 1, int(rect.x1 * bk))
+    y0, y1 = max(0, int(rect.y0 * bk)), min(bh - 1, int(rect.y1 * bk))
+    if x1 - x0 < 10 or y1 - y0 < 10:
+        return []
+    at = lambda x, y: 0 <= x < bw and 0 <= y < bh and faint[y * bw + x]
+
+    def ruled(positions, along, inked):
+        hits = []
+        for p in positions:
+            n = sum(1 for q in along if inked(p - 1, q) or inked(p, q) or inked(p + 1, q))
+            if n >= 0.8 * len(along):
+                hits.append(p)
+        groups = []
+        for p in hits:                                   # a line a few pixels thick is one line
+            if groups and p - groups[-1][-1] <= 2:
+                groups[-1].append(p)
+            else:
+                groups.append([p])
+        return [sum(g) / len(g) for g in groups]
+    rows = ruled(range(y0, y1 + 1), range(x0, x1 + 1), lambda y, x: at(x, y))
+    cols = ruled(range(x0, x1 + 1), range(y0, y1 + 1), lambda x, y: at(x, y))
+    if len(rows) < 2 or len(cols) < 2:
+        return []
+    return [fitz.Rect(cols[i] / bk, rows[j] / bk, cols[i + 1] / bk, rows[j + 1] / bk)
+            for j in range(len(rows) - 1) for i in range(len(cols) - 1)]
 
 
 def _paper_around(ln, cell, px, text_mask, ink, w, paper) -> tuple:

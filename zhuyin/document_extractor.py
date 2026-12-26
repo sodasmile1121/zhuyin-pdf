@@ -420,11 +420,16 @@ def _crosses_mid(r: fitz.Rect, mid: float) -> bool:
 
 def _bordered_tables(page) -> List[tuple]:
     """Bboxes of bordered tables (at least 2 rows x 2 columns). Tables without borders aren't detected and aren't handled."""
+    return [bbox for bbox, _cells in _bordered_table_cells(page)]
+
+
+def _bordered_table_cells(page) -> List[tuple]:
+    """[(bbox, [cell bboxes])] of the bordered tables (merged cells come back once)."""
     try:
         tables = page.find_tables().tables
     except Exception:
         return []
-    return [tuple(t.bbox) for t in tables if t.row_count >= 2 and t.col_count >= 2]
+    return [(tuple(t.bbox), [tuple(c) for c in t.cells if c]) for t in tables if t.row_count >= 2 and t.col_count >= 2]
 
 
 def extract_document(path: str, log: Optional[list] = None, pages: Optional[str] = None,

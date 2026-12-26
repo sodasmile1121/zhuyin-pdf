@@ -165,8 +165,8 @@ def test_keep_page_writes_the_scanned_text_back_with_zhuyin():
     r, out = _convert(_scan_of(src), _lines_for(src), "keep")
     text = "".join(p.get_text() for p in out)
     assert "小熊撐著" in han(text) and any(c in text for c in BOPOMOFO)
-    assert "春天" not in han(text)                                       # the table stays a picture
-    assert r["notes"]["scanned_pages"] == [1] and r["notes"]["tables_kept_as_image"] == 1
+    assert "春天" in han(text)                                           # the table's cells get zhuyin too
+    assert r["notes"]["scanned_pages"] == [1] and r["notes"]["tables_kept_as_image"] == 0
     # the old text is covered with the paper colour: the rewritten text is the only dark ink where it stood
     sample = out[0].get_pixmap(dpi=36, colorspace=fitz.csGRAY)
     assert sample.pixel(int(500 * 0.5), int(86 * 0.5))[0] > 200     # right of the new text, where the old line ran (white now)

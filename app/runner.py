@@ -19,7 +19,7 @@ SCAN_ERRORS = {
     "scan_needs_keep": ("掃描檔目前只能用「保留原頁」或「純文字」加注音，請換一種版面再試", 422),
     "ocr_quota": ("這個月的掃描檔辨識額度已經用完了，下個月 1 號會恢復；有文字的 PDF 還是可以轉換", 429),
     "ocr_failed": ("掃描檔的文字辨識暫時失敗了，請稍後再試", 503),
-    "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上、表格裡或已經有注音，目前沒辦法加注音", 422),
+    "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上或已經有注音，目前沒辦法加注音", 422),
     "scanned_pdf": ("這份 PDF 沒有找到可以加注音的文字（可能是純圖片）", 422),
 }
 REFUND_CODES = {"scanned_pdf"} | set(SCAN_ERRORS)       # not a real conversion: the daily quota is given back

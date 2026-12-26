@@ -195,9 +195,9 @@ def test_keep_page_lines_too_tall_for_their_place_never_overlap():
         assert all(b - a >= 40 for a, b in zip(rows, rows[1:])), rows          # 40 pt characters: lines at least a character apart
 
 
-def test_a_page_of_tables_is_not_reported_as_a_picture(tmp_path):
-    """Keep-page: a page whose text is all inside a bordered table is copied as it is and reported as a table, not as a
-    scanned / picture-only page (the result note would otherwise say 掃描檔或純圖片頁)."""
+def test_a_page_of_tables_gets_zhuyin_in_its_cells(tmp_path):
+    """Keep-page: the text in a bordered table's cells is written back with zhuyin in its cell (2026-12-27; it used to be
+    kept as it is), and such a page is never reported as a scanned / picture-only page."""
     import fitz
     from zhuyin.pipeline import convert_pdf
     d = fitz.open()
@@ -215,8 +215,31 @@ def test_a_page_of_tables_is_not_reported_as_a_picture(tmp_path):
     d.save(src)
     r = convert_pdf(str(src), str(tmp_path / "out.pdf"), mode="keep")
     assert r["notes"]["image_only_pages"] == []
-    assert r["notes"]["tables_kept_as_image"] == 1
+    assert r["notes"]["tables_kept_as_image"] == 0
     assert r["output_pages"] == 2
+    page = fitz.open(str(tmp_path / "out.pdf"))[1]
+    assert page.get_text().count("春") == 12 and "ㄔㄨㄣ" in page.get_text().replace("\n", "")
+    words = [w for w in page.get_text("words") if "春" in w[4]]
+    for x, y in ((60 + c * 150, 100 + r * 30) for r in range(4) for c in range(3)):     # each in its own cell
+        assert any(x <= w[0] and w[2] <= x + 150 and y <= w[1] and w[3] <= y + 30 for w in words)
+
+
+def test_a_cell_too_full_for_its_text_stays_as_it_is(tmp_path):
+    import fitz
+    from zhuyin.pipeline import convert_pdf
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_font(fontname="n", fontfile="zhuyin/fonts/NotoSansTC-Regular.ttf")
+    p.insert_text((60, 60), "小熊撐著一把又大又紅的雨傘，慢慢地走回家。", fontname="n", fontsize=14)
+    for r in range(2):
+        for c in range(2):
+            x, y = 60 + c * 60, 100 + r * 16
+            p.draw_rect(fitz.Rect(x, y, x + 60, y + 16))
+            p.insert_text((x + 2, y + 12), "又大又紅" if (r, c) != (1, 1) else "春", fontname="n", fontsize=10)
+    src = tmp_path / "in.pdf"
+    d.save(src)
+    r = convert_pdf(str(src), str(tmp_path / "out.pdf"), mode="keep")
+    assert r["notes"]["tables_kept_as_image"] == 1           # a cell left as it is: the table is reported
 
 
 def test_drop_cap_and_columns_under_a_title():

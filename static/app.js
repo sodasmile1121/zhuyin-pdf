@@ -148,9 +148,12 @@ function showResult(body) {
   const tables = !!body.notes.tables_kept_as_image, pictures = (body.notes.image_only_pages || []).length > 0;
   const reflow = body.mode === "reflow";
   const pic = reflow ? "掃描檔或純圖片頁" : "純圖片頁";
-  if (tables && pictures) notes.push(`表格和${pic}都不會加注音，其餘頁面已加好`);
+  // 保留原頁 writes zhuyin into table cells: a table counted there had a cell too full for its text
+  const tableNote = body.mode === "keep" ? "有些表格格子的字太多放不下，維持原樣沒有加注音" : "表格內的文字不會加注音";
+  if (tables && pictures && body.mode !== "keep") notes.push(`表格和${pic}都不會加注音，其餘頁面已加好`);
+  else if (tables && pictures) { notes.push(`${pic}不會加注音，其餘頁面已加好`); notes.push(tableNote); }
   else if (pictures) notes.push(`${pic}不會加注音，其餘頁面已加好`);
-  else if (tables) notes.push("表格內的文字不會加注音");
+  else if (tables) notes.push(tableNote);
   if (reflow && pictures) notes.push("掃描頁要加注音，請改用「保留原頁」或「純文字」");
   if ((body.notes.scanned_pages || []).length) notes.push("掃描頁的字是電腦辨識出來的，可能有錯字，請家長或老師確認");
   if ((body.notes.ocr_over_budget || []).length) notes.push("這個月的掃描檔辨識額度用完了，有些掃描頁沒有加注音");
@@ -248,7 +251,7 @@ const SCAN_NOTES = {
   scan_needs_keep: "掃描頁要用「保留原頁」或「純文字」才會加注音",
   ocr_quota: "這個月的掃描檔辨識額度用完了，這一頁會照原樣放進成品",
   ocr_failed: "這一頁的文字辨識失敗了，請稍後再試",
-  scan_no_plain_text: "這一頁的字都在圖片上、表格裡或已經有注音，會照原樣放進成品",
+  scan_no_plain_text: "這一頁的字都在圖片上或已經有注音，會照原樣放進成品",
   scanned_pdf: "這一頁是純圖片，會照原樣放進成品，不加注音",
 };
 const PV_PREFETCH_DELAY = 1200;      // ms the numbers must stay put before the next page is fetched ahead
