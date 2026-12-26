@@ -302,6 +302,10 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
                             if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
             scan_pics = list(pictures) if scan is not None else None
+            if scan is not None and scan.picture_page:
+                # a picture book's page: like a PDF whose illustration is one big picture, the text is written on it (with
+                # the backing where needed) rather than keeping clear of every cloud and tree it contains
+                pictures, scan_pics = [fitz.Rect(page.rect)] + list(scan.frames), None
             pictures += tables_on[no]                    # a bordered table stays as it is on the page: text must not be written over it
             # Same numbers as the re-laid-out edition: the body text is set at the chosen size, headings and small print keep their proportion
             blocks = []

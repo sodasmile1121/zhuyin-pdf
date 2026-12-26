@@ -329,3 +329,28 @@ def test_a_labels_blank_is_drawn_again_under_the_bigger_label():
     y = lines[0]["rect"].y0
     words = [w for w in out[0].get_text("words") if "名" in w[4] or "姓" in w[4]]
     assert words and y > max(w[3] for w in words) - 2           # under the new label, not through it
+
+
+def test_a_failed_recognition_is_tried_once_more():
+    calls = []
+
+    class Flaky:
+        def annotate(self, picture):
+            calls.append(1)
+            if len(calls) == 1:
+                raise TimeoutError("slow")
+            return _vision_answer(_source()[0])
+    doc = _scan_of(_source())
+    r = so.recognise_pages(doc, [1], Flaky(), lambda k: None, lambda k, v: None, budget=5)
+    assert len(calls) == 2 and r["lines"][1] and not r["failed"]
+
+
+def test_picture_book_pages_are_told_from_white_paper():
+    book = fitz.open()
+    p = book.new_page(width=600, height=400)
+    p.draw_rect(p.rect, color=None, fill=(0.75, 0.85, 0.95))            # sky to the edges
+    p.draw_rect(fitz.Rect(0, 260, 600, 400), color=None, fill=(0.5, 0.7, 0.4))   # ground to the edges
+    p.insert_text((40, 60), SENT, fontname="china-t", fontsize=14)
+    assert so.analyse_scan(_scan_of(book)[0], _lines_for(book)[1]).picture_page
+    sheet = _source(lines=(SENT,), picture=True)
+    assert not so.analyse_scan(_scan_of(sheet)[0], _lines_for(sheet)[1]).picture_page

@@ -102,7 +102,7 @@ class VisionClient:
         body = {"requests": [{"image": {"content": base64.b64encode(picture).decode()},
                               "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
                               "imageContext": {"languageHints": ["zh-Hant"]}}]}
-        r = self._authed().post(self.URL, json=body, timeout=40)
+        r = self._authed().post(self.URL, json=body, timeout=20)
         r.raise_for_status()
         resp = r.json()["responses"][0]
         if "error" in resp:
@@ -389,6 +389,7 @@ LAYOUT_DPI = 36             # 2 pt per pixel: enough to find pictures, lines and
 INK_LEVEL = 24              # difference from the paper colour (in any of R, G, B) above which a pixel is ink, not paper
 EDGE_BAND = 18              # ink entirely this close to the edge of a scan (pt) is the scanner's edge, not the page
 BUSY_SHARE = 0.12          # more than this share of neighbouring pixels around a paragraph differ: it sits on a picture
+PICTURE_PAGE_EDGE = 0.3     # this share of the page's edges in a picture: a picture book's page
 TABLE_DENSITY = 0.3         # a frame of thin lines (little ink for its size: a solid drawing has far more) ...
 TABLE_MIN_LINES = 2         # ... around at least this many lines of text is a table: left as it is, like bordered tables
 
@@ -402,6 +403,7 @@ class ScanLayout:
     frames: List[fitz.Rect] = field(default_factory=list)      # thin outlines around text (speech bubbles, answer boxes)
     paper: Dict[int, tuple] = field(default_factory=dict)      # per rewritten line (index in lines): the paper colour under it (0-1 RGB)
     kept_regions: int = 0
+    picture_page: bool = False                                 # a picture to the page's edges (a picture book): text goes on it
 
 
 def analyse_scan(page, lines: List[dict]) -> ScanLayout:
@@ -575,6 +577,13 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         if not any(t.contains(centre(ls[0])) for t in out.tables):
             out.obstacles.append(fitz.Rect(min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls),
                                            max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls)))
+    # a picture book's page: the picture runs to the page's edges (a worksheet or an article has white margins). Such a
+    # page is treated like a picture-book PDF, where the illustration is one big picture: the text is written on it (with
+    # the backing where needed) instead of keeping clear of every cloud and tree (author's decision 2026-12-26)
+    band = max(2, int(0.04 * min(w, h)))
+    border = [i for y in range(h) for x in range(w) if x < band or y < band or x >= w - band or y >= h - band
+              for i in (y * w + x,)]
+    out.picture_page = bool(border) and sum(solid[i] for i in border) / len(border) >= PICTURE_PAGE_EDGE
     return out
 
 
@@ -631,10 +640,16 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
         else:
             result["over_budget"].append(no)
 
+    def annotate(picture):                     # one more try when the service is slow or the network hiccups
+        try:
+            return client.annotate(picture)
+        except Exception:
+            return client.annotate(picture)
+
     def one(item):
         no, key = item
         try:
-            resp = client.annotate(pictures[no])
+            resp = annotate(pictures[no])
             angle = skew_angle(resp)
             angle = angle if SKEW_MIN <= abs(angle) <= SKEW_MAX else 0.0
             return no, key, {"lines": lines_from_vision(resp, angle=angle), "angle": angle}
