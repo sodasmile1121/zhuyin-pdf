@@ -494,17 +494,21 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     # characters at their own size; written bigger with zhuyin they would no longer sit on it, so it stays as it is
     hlines = [rect(g) for g in merged.values() if g[3] - g[1] <= 2 and g[2] - g[0] >= 6 and not junk(g)]
 
-    raw_ink = inkimg.tobytes()                       # ink before the text was masked out: a line running under the characters
+    # ink at full layout resolution, before the text was masked out: a line running under the characters
+    big_ink = diff.point(lambda v: 1 if v > INK_LEVEL else 0).tobytes()
+    bw, bh, bk = big.width, big.height, 2 * LAYOUT_DPI / 72.0
 
     def template(ln) -> bool:
         """Characters that sit on an answer line which runs on past them (「＿＿愈＿＿」), unlike a label beside its blank."""
         x0, y0, x1, y1 = ln["bbox"]
         hh = ln["char_h"]
-        cx0, cx1 = max(0, int((x0 - 0.3 * hh) * k)), min(w - 1, int((x1 + 0.3 * hh) * k))   # from just left to just right of it
-        # rows just below the characters (not their own bottom strokes, which the thickening makes look like a line)
-        rows = range(max(0, int((y1 + 0.12 * hh) * k)), min(h - 1, int((y1 + 0.5 * hh) * k)) + 1)
-        under = cx1 > cx0 and any(sum(1 for x in range(cx0, cx1 + 1) if raw_ink[y * w + x]) >= 0.85 * (cx1 - cx0 + 1) for y in rows)
-        runs_on = any(y0 + 0.3 * hh <= r.y0 <= y1 + 0.6 * hh and r.x1 >= x0 - 0.6 * hh and r.x0 <= x1 + 0.6 * hh
+        # a row from just left to just right of the characters, around their foot, nearly all ink (their own strokes never
+        # reach outside their box, so this is a line)
+        cx0, cx1 = max(0, int((x0 - 0.3 * hh) * bk)), min(bw - 1, int((x1 + 0.3 * hh) * bk))
+        rows = range(max(0, int((y1 - 0.15 * hh) * bk)), min(bh - 1, int((y1 + 0.5 * hh) * bk)) + 1)
+        under = cx1 > cx0 and any(sum(big_ink[y * bw + x] for x in range(cx0, cx1 + 1)) >= 0.85 * (cx1 - cx0 + 1) for y in rows)
+        # (the line's pieces beside the characters end where the widened text area begins: up to about a character away)
+        runs_on = any(y0 + 0.3 * hh <= r.y0 <= y1 + 0.6 * hh and r.x1 >= x0 - 1.2 * hh and r.x0 <= x1 + 1.2 * hh
                       and (r.x0 <= x0 - 1.5 * hh or r.x1 >= x1 + 1.5 * hh) for r in hlines)
         return under and runs_on
 
