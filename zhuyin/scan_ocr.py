@@ -515,7 +515,22 @@ class ScanLayout:
     unread_cells: List[fitz.Rect] = field(default_factory=list)  # table cells with print in them but no text read (a lone 傘)
 
 
+_ANALYSED: Dict[tuple, "ScanLayout"] = {}
+
+
 def analyse_scan(page, lines: List[dict]) -> ScanLayout:
+    """What is on a scanned page around its recognised lines (see ScanLayout). The same page with the same lines is analysed
+    once per process: a conversion looks for unread table cells first, then lays the page out."""
+    # (by file and page: the two looks open the file separately; a document made in memory has no name, only itself)
+    key = (page.parent.name or id(page.parent), page.number, tuple((l["text"], tuple(l["bbox"])) for l in lines))
+    if key not in _ANALYSED:
+        if len(_ANALYSED) > 64:
+            _ANALYSED.clear()
+        _ANALYSED[key] = _analyse_scan(page, lines)
+    return _ANALYSED[key]
+
+
+def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
     # its own copies: the lines are worked on below (marks covered, a full stop put back), and the same lines are analysed
     # more than once (the conversion first looks for unread table cells, then lays the page out)
@@ -726,6 +741,7 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         return out_
 
     paper_grey = sum(paper) / 3
+    fine = []                                            # the page at 3x in grey, rendered when first needed
 
     def dark_marks(area: fitz.Rect, least: int = 4, drop: float = 80, z: float = 2.0) -> list:
         """Dark marks wholly inside `area` (pt), found on their own at 144 dpi: black punctuation on a white cloud of a grey
@@ -733,8 +749,20 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         area = area & page.rect
         if area.is_empty or area.width < 2 or area.height < 2:
             return []
-        crop = page.get_pixmap(matrix=fitz.Matrix(z, z), clip=area, colorspace=fitz.csGRAY, alpha=False)
-        cw, ch, values = crop.width, crop.height, crop.samples
+        # (the page is rendered once at 3x and cut from: rendering a clip still runs the whole scan's picture, 30 ms a time)
+        if not fine:
+            fine.append(page.get_pixmap(matrix=fitz.Matrix(3, 3), colorspace=fitz.csGRAY, alpha=False))
+        full = fine[0]
+        least = max(2, round(least * (3 / z) ** 2))
+        z = 3.0
+        x0_, y0_ = max(0, int(area.x0 * z)), max(0, int(area.y0 * z))
+        x1_, y1_ = min(full.width, int(area.x1 * z) + 1), min(full.height, int(area.y1 * z) + 1)
+        cw, ch = x1_ - x0_, y1_ - y0_
+        if cw < 3 or ch < 3:
+            return []
+        fs, fw = full.samples, full.width
+        values = b"".join(fs[y * fw + x0_:y * fw + x1_] for y in range(y0_, y1_))
+        area = fitz.Rect(x0_ / z, y0_ / z, x1_ / z, y1_ / z)
         ground = max(paper_grey, sorted(values)[len(values) // 2])    # the paper, or the cloud / bubble the marks sit on
         level = min(ground - drop, 140)
         dark = bytearray(1 if v < level else 0 for v in values)

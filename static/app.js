@@ -255,6 +255,17 @@ const SCAN_NOTES = {
   scanned_pdf: "這一頁是純圖片，會照原樣放進成品，不加注音",
 };
 const PV_PREFETCH_DELAY = 1200;      // ms the numbers must stay put before the next page is fetched ahead
+const PV_WAIT_SLOW = 3000;           // ms after which the spinner says that a scanned page takes a while
+/* The spinner over the preview while one is being made; after a few seconds it says why it takes a while (a scanned page
+   is read first) */
+let pvWaitTimer = null;
+function pvWait(on) {
+  clearTimeout(pvWaitTimer);
+  $("pv-wait").hidden = !on;
+  if (!on) return;
+  setText($("pv-wait-text"), "產生預覽中⋯");
+  pvWaitTimer = setTimeout(() => setText($("pv-wait-text"), "還在處理中⋯掃描檔或照片要先辨識文字，大約要 5 到 10 秒"), PV_WAIT_SLOW);
+}
 function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
@@ -392,7 +403,8 @@ async function pvRender() {
   if (!o.ok) return;
   const my = ++pv.seq;
   const ctl = (pv.ctl = new AbortController());
-  pvNote("產生預覽中⋯");
+  pvNote("");
+  pvWait(true);
   try {
     const doc = await pvLoad();
     if (my !== pv.seq) return;
@@ -443,6 +455,8 @@ async function pvRender() {
     if (err && err.name === "AbortError") return;
     $("pv-img").hidden = true;
     pvNote((err && err.message) || "預覽失敗了，請稍後再試", true);
+  } finally {
+    if (my === pv.seq) pvWait(false);         // (a newer preview that took over keeps its own spinner)
   }
 }
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));

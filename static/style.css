@@ -156,6 +156,10 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-frame:has(.pv-img[hidden]) { background: none; border-color: transparent; }      /* nothing to show yet: no empty box */
 .pv-frame:has(.pv-img[hidden]) .pv-note:not(.bad) { color: #a3b0a7; }
 .pv-note.bad { color: var(--red); }
+/* while a preview is being made: a spinner over the stage, the picture before it dimmed behind */
+.pv-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--green-dark); font-size: .95rem; background: rgba(255, 255, 255, .55); border-radius: 8px; }
+.pv-wait[hidden] { display: none; }
+.pv-wait .spinner { width: 34px; height: 34px; border-width: 4px; }
 .mode-hint { margin: 6px 0 0; font-size: .8rem; color: var(--muted); text-align: center; }     /* right above the layout buttons */
 .a-preview.scan .mode-hint, .a-preview.idle .mode-hint { visibility: hidden; }
 .pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
