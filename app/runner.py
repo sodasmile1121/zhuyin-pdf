@@ -75,7 +75,13 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
 
         scans, ocr_info = None, {"sent": 0, "over_budget": [], "failed": [], "found": 0}
         if scan_pages and mode != "reflow":
-            from zhuyin.scan_ocr import VisionClient, recognise_pages
+            from zhuyin.scan_ocr import VisionClient, fit_pages, oversized, recognise_pages
+            with fitz.open(in_path) as d:
+                big = [no for no in scan_pages if oversized(d[no - 1])]
+            if big:                                    # a phone's photo made into a PDF: a page over a metre tall, made A4
+                fitted = os.path.join(os.path.dirname(out_path), "fitted.pdf")
+                fit_pages(in_path, fitted, big)
+                in_path = fitted
 
             def lookup(key):                           # the parent keeps what was recognised (in memory, for a few minutes)
                 conn.send(("ocr_get", key))

@@ -418,3 +418,29 @@ def test_boxes_drawn_with_lines_are_found():
         p.draw_line(a, b, color=(0.6, 0.6, 0.6), dashes="[8 2.5] 0")
     p.draw_line((60, 400), (300, 400), color=(0, 0, 0))          # an answer line alone is no box
     assert [tuple(round(v) for v in r) for r in _drawn_frames(p)] == [(56, 185, 567, 245)]
+
+
+def test_a_slash_between_readings_read_as_a_tone_mark_comes_back():
+    assert so._ocr_noise("很著（ㄓㄠˊˊ ㄓㄜ）急") == "很著（ㄓㄠˊ／ㄓㄜ）急"
+    assert so._ocr_noise("快樂（ㄩㄝˋ　ˊ　ㄌㄜˋ）") == "快樂（ㄩㄝˋ／ㄌㄜˋ）"
+    assert so._ocr_noise("「ㄅㄚˋ　　ㄅㄚ˙」") == "「ㄅㄚˋ　　ㄅㄚ˙」"        # two syllables, no slash: unchanged
+
+
+def test_a_phone_photo_page_is_made_a4(tmp_path):
+    doc = fitz.open()
+    p = doc.new_page(width=3024, height=4032)                  # a photo made into a PDF: one pt per pixel
+    p.insert_text((300, 600), "x", fontsize=200)
+    src, out = str(tmp_path / "photo.pdf"), str(tmp_path / "fitted.pdf")
+    doc.save(src)
+    assert so.oversized(fitz.open(src)[0])
+    so.fit_pages(src, out, [1])
+    r = fitz.open(out)[0].rect
+    assert round(r.height) == 842 and round(r.width) == round(3024 * 842 / 4032)
+    assert len(so.page_picture(fitz.open(out)[0])) < 2_000_000  # small enough for the recognition service
+
+
+def test_short_lines_of_a_song_stay_lines():
+    lines = [_ln("拆散我們", (120, 420, 250, 445), 22), _ln("也奪走了你的勇氣", (125, 455, 380, 480), 22)]
+    assert len(so.text_dict(lines)["blocks"]) == 2
+    prose = [_ln("小熊撐著一把又大又紅的雨傘，慢慢地走", (60, 100, 500, 115)), _ln("回家。", (60, 125, 110, 140))]
+    assert len(so.text_dict(prose)["blocks"]) == 1

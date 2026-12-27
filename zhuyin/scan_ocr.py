@@ -56,6 +56,8 @@ def _ocr_noise(text: str) -> str:
     text = re.sub(r"(?<=[ㄅ-ㄩ])['’‘＇·・•]", "˙", text)
     text = re.sub(r"(?<=[ㄅ-ㄩ])[´]", "ˊ", text)
     text = re.sub(r"(?<=[ㄅ-ㄩ])[`｀]", "ˋ", text)
+    # a slash between two readings read as one more tone mark (「ㄓㄠˊˊ ㄓㄜ」 for 「ㄓㄠˊ／ㄓㄜ」)
+    text = re.sub(r"(?<=[ˊˇˋ˙])[\s\u3000]*[ˊˋ/／][\s\u3000]*(?=[ㄅ-ㄩ˙])", "／", text)
     out = []
     for i, c in enumerate(text):
         if c in TONES and not ((i > 0 and ZY_LETTER.match(text[i - 1])) or (i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))):
@@ -425,10 +427,18 @@ def text_dict(lines: List[dict]) -> dict:
     a line starting with a list marker (「2.」「（一）」「三、」) starts a block of its own, and lines of one paragraph that sit
     side by side (labels on one row 「班級：　座號：」, or two columns read as one) go to separate blocks, each keeping the
     lines below it."""
+    # a line of a paragraph that stops well short of the paragraph's right edge, with a line under it, was broken there on
+    # purpose (a poem or a song's lines 「拆散我們」 / 「也奪走了你的勇氣」): a wrapped Chinese line runs to the edge
+    # (the edge of its own column: lines of the paragraph above or below it, not a column beside it)
+    def short(l):
+        x0, x1 = l["bbox"][0], l["bbox"][2]
+        same = [o["bbox"][2] for o in lines if (o["block"], o["para"]) == (l["block"], l["para"])
+                and min(x1, o["bbox"][2]) - max(x0, o["bbox"][0]) > 0.5 * min(x1 - x0, o["bbox"][2] - o["bbox"][0])]
+        return x1 < max(same + [x1]) - 2.5 * l["char_h"]
     groups, item, prev = {}, {}, {}
     for ln in lines:
         para = (ln["block"], ln["para"])
-        if para in item and (LIST_ITEM.match(ln["text"]) or _centred_pair(prev[para], ln)):
+        if para in item and (LIST_ITEM.match(ln["text"]) or _centred_pair(prev[para], ln) or short(prev[para])):
             item[para] += 1
         prev[para] = ln
         item.setdefault(para, 0)
@@ -764,6 +774,21 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
             found = [r for r in dark_marks(area) if fits(r)]
         return sorted(tuple(r + (-1, -1, 1, 1)) for r in found)
 
+    # a slash between two readings the service skipped (「（ㄓㄠˊ　ㄓㄜ）」 for 「（ㄓㄠˊ／ㄓㄜ）」): covered with the line, it would be
+    # lost; a tall thin mark in the gap between the two zhuyin groups puts it back
+    for ln in lines:
+        gaps = [(a[1], b[1]) for a, b in zip(ln["chars"], ln["chars"][1:]) if a[1] and b[1] and BOPOMOFO.match(a[0])
+                and BOPOMOFO.match(b[0]) and b[1][0] - a[1][2] > 1.5 * ln["char_h"]]
+        runs = list(re.finditer(r"(?<=[ㄅ-ㄩˊˇˋ˙])\u3000+(?=[ㄅ-ㄩ˙])", ln["text"]))
+        if not gaps or len(gaps) != len(runs):
+            continue
+        hh, text = ln["char_h"], ln["text"]
+        for (a, b), m in reversed(list(zip(gaps, runs))):
+            area = fitz.Rect(a[2] + 0.5, min(a[1], b[1]) - 0.2 * hh, b[0] - 0.5, max(a[3], b[3]) + 0.2 * hh)
+            if any(r.height >= 0.5 * hh and r.width <= 0.7 * hh for r in dark_marks(area, least=3, drop=40)):
+                text = text[:m.start()] + "\u3000／\u3000" + text[m.end():]
+        ln["text"] = text
+
     # a full stop after a heading that is not on the scan (a copier's speck read as 「。」, which the service does now and
     # then): a real 。 is a ring about a third of a character high. Only headings are checked (one short line of its own,
     # set larger than the text, no other punctuation): a sentence's full stop is left alone
@@ -1034,6 +1059,28 @@ def reread_cells(page, cells: List[fitz.Rect], client, lookup, store) -> tuple:
         move = lambda bb: (bb[0] + dx, bb[1] + dy, bb[2] + dx, bb[3] + dy) if bb else bb
         out.append(dict(ln, bbox=move(ln["bbox"]), chars=[(ch, move(bb)) for ch, bb in ln["chars"]], block=9000 + n, para=0))
     return out, sent
+
+
+MAX_SCAN_SIDE = 1191.0      # a scanned page longer than A3 (pt) is a photo made into a PDF at one pt per pixel ...
+FIT_SIDE = 842.0            # ... and is scaled down to A4's length (its picture is kept as it is, nothing is lost)
+
+
+def oversized(page) -> bool:
+    return max(page.rect.width, page.rect.height) > MAX_SCAN_SIDE
+
+
+def fit_pages(in_path: str, out_path: str, page_numbers: List[int]) -> None:
+    """A copy of the PDF with the given pages scaled down to A4's length, keeping their shape. A phone's photo made into a
+    PDF is a page of 3024 x 4032 pt (one pt per pixel): at the recognition resolution its picture is far too big for the
+    service, and the text written back at 18 pt would be tiny on a page over a metre tall."""
+    with fitz.open(in_path) as src, fitz.open(in_path) as doc:
+        for no in page_numbers:
+            rect = src[no - 1].rect
+            k = FIT_SIDE / max(rect.width, rect.height)
+            new = doc.new_page(pno=no - 1, width=rect.width * k, height=rect.height * k)
+            new.show_pdf_page(new.rect, src, no - 1)
+            doc.delete_page(no)
+        doc.save(out_path, garbage=3, deflate=True)
 
 
 def straighten_pages(in_path: str, out_path: str, angles: Dict[int, float]) -> None:
