@@ -58,8 +58,9 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             from zhuyin.scan_ocr import needs_ocr
             scan_pages = [no for no in selected if needs_ocr(doc[no - 1])]
         doc.close()
+        # pages to recognise, and as many again at most for a second look at table cells left unread
         conn.send(("validated", {"total_pages": total, "selected": len(selected),
-                                 "scan_pages": len(scan_pages) if mode != "reflow" else 0}))
+                                 "scan_pages": 2 * len(scan_pages) if mode != "reflow" else 0}))
         go = conn.recv()
         if not (isinstance(go, tuple) and go[0] == "go"):
             return
@@ -85,15 +86,31 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             with fitz.open(in_path) as d:
                 r = recognise_pages(d, scan_pages, VisionClient(ocr.get("project", ""), ocr.get("token_cmd", "")),
                                     lookup, store, budget, progress)
-            conn.send(("ocr_used", r["sent"]))
             scans = {no: lines for no, lines in r["lines"].items() if lines}
-            ocr_info = {"sent": r["sent"], "over_budget": r["over_budget"], "failed": r["failed"], "found": len(scans)}
+            ocr_info = {"sent": 0, "over_budget": r["over_budget"], "failed": r["failed"], "found": len(scans)}
             tilted = {no: a for no, a in r["angles"].items() if a and no in scans}
             if tilted:                                 # tilted scans are turned straight first (the text was read off them that way)
                 from zhuyin.scan_ocr import straighten_pages
                 straight = os.path.join(os.path.dirname(out_path), "straight.pdf")
                 straighten_pages(in_path, straight, tilted)
                 in_path = straight
+            # a second look at table cells with print in them but nothing read (a character alone in a cell is often missed)
+            left = budget - r["sent"]
+            if scans and left > 0:
+                from zhuyin.scan_ocr import analyse_scan, reread_cells
+                client = VisionClient(ocr.get("project", ""), ocr.get("token_cmd", ""))
+                with fitz.open(in_path) as d:
+                    for no in sorted(scans):
+                        if left <= 0:
+                            break
+                        cells = analyse_scan(d[no - 1], scans[no]).unread_cells
+                        if cells:
+                            more, sent = reread_cells(d[no - 1], cells, client, lookup, store)
+                            scans[no] = scans[no] + more
+                            left -= sent
+                            r["sent"] += sent
+            conn.send(("ocr_used", r["sent"]))
+            ocr_info["sent"] = r["sent"]
         elif ocr is not None:
             conn.send(("ocr_used", 0))
         try:

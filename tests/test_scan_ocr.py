@@ -298,7 +298,10 @@ def test_specks_read_as_tone_marks_are_dropped_and_real_zhuyin_is_recognised():
     assert so._ocr_noise("˙化碳變成") == "化碳變成"                     # a speck the service read as the neutral-tone dot
     assert so._ocr_noise("這是ㄧ本書") == "這是一本書"                    # ㄧ alone among characters is 一
     assert so._ocr_noise("（ㄓㄤˇ／ㄔㄤˊ）") == "（ㄓㄤˇ／ㄔㄤˊ）"
-    assert not so.has_zhuyin([{"text": "化碳變成"}]) and so.has_zhuyin([{"text": "小熊長（ㄓㄤˇ／ㄔㄤˊ）"}])
+    assert not so.has_zhuyin([{"text": "化碳變成"}])
+    assert not so.has_zhuyin([{"text": "小熊長（ㄓㄤˇ／ㄔㄤˊ）"}])            # zhuyin as content: written back
+    assert not so.has_zhuyin([{"text": "注音符號練習：ㄅㄆㄇㄈ、ㄉㄊㄋㄌ"}])
+    assert so.has_zhuyin([{"text": "小ㄒㄧㄠˇ熊ㄒㄩㄥˊ撐ㄔㄥ著˙ㄓㄜ傘ㄙㄢˇ"}])     # a textbook line with zhuyin beside each character
 
 
 def test_text_on_a_dark_band_is_written_back_on_a_white_backing():
@@ -360,3 +363,17 @@ def test_a_missed_closing_quote_is_added():
     lines = so.lines_from_vision(_answer([("小熊笑著說：「我的傘很大！", 60, 100, 15)]))
     assert lines[0]["text"] == "小熊笑著說：「我的傘很大！」" and lines[0]["reach"] == 1
     assert "reach" not in so.lines_from_vision(_answer([("他說：「好。」", 60, 100, 15)]))[0]
+
+
+def test_a_fill_in_template_keeps_its_place_and_gets_zhuyin_beside_it():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 100), "例：雨愈下愈大。", fontname="china-t", fontsize=14)
+    p.draw_line((60, 164), (330, 164), width=1)
+    for x in (120, 230):
+        p.insert_text((x, 160), "愈", fontname="china-t", fontsize=14)
+    r, out = _convert(_scan_of(doc), _lines_for(doc), "keep")
+    page = out[0]
+    assert page.get_text().count("ㄩ") >= 4                    # two in 「例：雨愈下愈大。」 (雨 ㄩˇ, 愈 ㄩˋ) and the two template ones
+    low = [w for w in page.get_text("words") if w[1] > 140 and "ㄩ" in w[4]]
+    assert len(low) == 2                                       # beside the template's 愈, down on its line

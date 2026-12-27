@@ -40,8 +40,14 @@ def _ocr_noise(text: str) -> str:
 
 
 def has_zhuyin(lines) -> bool:
-    """Text that already carries zhuyin (a zhuyin worksheet, a textbook page): at least two zhuyin letters."""
-    return sum(len(ZY_LETTER.findall(l["text"])) for l in lines) >= 2
+    """Text that already carries zhuyin beside its characters (a textbook page): most of its characters are followed straight
+    away by zhuyin letters (小ㄒㄧㄠˇ熊ㄒㄩㄥˊ). Zhuyin that is part of the text itself (a zhuyin practice sheet, the
+    choices of 「長（ㄓㄤˇ／ㄔㄤˊ）」) does not count: such text is written back, the characters get zhuyin and the zhuyin
+    symbols stay as they are (author's request 2026-12-27)."""
+    text = "".join(l["text"] for l in lines)
+    han = [i for i, c in enumerate(text) if HAN.match(c)]
+    followed = sum(1 for i in han if i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))
+    return followed >= 3 and followed >= 0.5 * len(han)
 HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 OPENING = "（(「『【〈《"
 CLOSING = "）)」』】〉》"
@@ -240,10 +246,17 @@ def lines_from_vision(resp: dict, dpi: int = OCR_DPI, angle: float = 0.0) -> Lis
                 ln = _line(_fullwidth(r), bi, pi)
                 if ln:
                     lines.append(ln)
-    return _close_quotes(_join_brackets(_number_one(_split_vertical(lines))))
+    return _blank_brackets(_close_quotes(_join_brackets(_number_one(_split_vertical(lines)))))
 
 
 PAIRS = (("「", "」"), ("『", "』"), ("（", "）"))
+
+
+def _blank_brackets(lines: List[dict]) -> List[dict]:
+    """Empty brackets on a worksheet are a blank to write in (the service often closes them up): 「（）」 -> 「（　　　）」."""
+    for ln in lines:
+        ln["text"] = ln["text"].replace("（）", "（\u3000\u3000\u3000）")
+    return lines
 
 
 def _close_quotes(lines: List[dict]) -> List[dict]:
@@ -426,6 +439,8 @@ class ScanLayout:
     picture_page: bool = False                                 # a picture to the page's edges (a picture book): text goes on it
     table_cells: List[tuple] = field(default_factory=list)     # [(table rect, [cell rects])] found from the table's lines
     table_lines: List[tuple] = field(default_factory=list)     # [(line, paper colour)]: the text in the tables
+    templates: List[dict] = field(default_factory=list)        # fill-in template lines: kept, zhuyin added beside their characters
+    unread_cells: List[fitz.Rect] = field(default_factory=list)  # table cells with print in them but no text read (a lone 傘)
 
 
 def analyse_scan(page, lines: List[dict]) -> ScanLayout:
@@ -541,7 +556,10 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     in_table = lambda ln: any(t.contains(centre(ln)) for t in out.tables)
     # answer lines: a fill-in template (「＿＿愈＿＿愈＿＿。」: blanks in the text, a line along its foot) was drawn to fit its
     # characters at their own size; written bigger with zhuyin they would no longer sit on it, so it stays as it is
-    hlines = [rect(g) for g in merged.values() if g[3] - g[1] <= 2 and g[2] - g[0] >= 6 and not junk(g)]
+    # (found among the pieces before they were grouped: a blank's line touches specks and strokes it would be grouped with)
+    # (thin and long: a copy's blur and the thickening may make a line four pixels high)
+    hlines = [rect(g) for g in list(merged.values()) + pieces
+              if g[3] - g[1] <= 3 and g[2] - g[0] >= max(6, 4 * (g[3] - g[1] + 1)) and not junk(g)]
 
     # ink at full layout resolution, before the text was masked out: a line running under the characters
     big_ink = diff.point(lambda v: 1 if v > INK_LEVEL else 0).tobytes()
@@ -560,6 +578,56 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
         runs_on = any(y0 + 0.3 * hh <= r.y0 <= y1 + 0.6 * hh and r.x1 >= x0 - 1.2 * hh and r.x0 <= x1 + 1.2 * hh
                       and (r.x0 <= x0 - 1.5 * hh or r.x1 >= x1 + 1.5 * hh) for r in hlines)
         return under and runs_on
+
+    # a sentence with a blank to fill in (「藏在＿＿＿＿裡。」) often comes back in two pieces either side of the blank: they
+    # become one line again, the blank written as ＿ with it (the line on the scan is covered), so the sentence keeps one size;
+    # a label's blank (「姓名：＿＿」) is left to the label (author's report 2026-12-27)
+    lines = list(lines)
+    while True:
+        pair = None
+        for a in lines:
+            if a["text"][-1:] in "：:" or in_table(a) or template(a):
+                continue
+            for b in lines:
+                if b is a or in_table(b) or template(b) or not _same_row([(None, a["bbox"])], [(None, b["bbox"])]):
+                    continue
+                hh = max(a["char_h"], b["char_h"])
+                gap = b["bbox"][0] - a["bbox"][2]
+                if not 1.5 * hh < gap < 20 * hh:
+                    continue
+                under = next((r for r in hlines if r.x0 >= a["bbox"][2] - 3 and r.x1 <= b["bbox"][0] + 3 and r.width >= 0.6 * gap
+                              and a["bbox"][1] + 0.3 * hh <= (r.y0 + r.y1) / 2 <= a["bbox"][3] + 0.6 * hh), None)
+                if under is not None:
+                    pair = (a, b, under, gap, hh)
+                    break
+            if pair:
+                break
+        if not pair:
+            break
+        a, b, under, gap, hh = pair
+        bb = (min(a["bbox"][0], b["bbox"][0]), min(a["bbox"][1], b["bbox"][1]), max(a["bbox"][2], b["bbox"][2]), max(a["bbox"][3], b["bbox"][3]))
+        joined = dict(a, text=a["text"] + "＿" * max(2, round(gap / hh)) + b["text"], bbox=bb, chars=a["chars"] + b["chars"],
+                      cover=a.get("cover", []) + b.get("cover", []) + [tuple(under + (-1, -2, 1, 2))])
+        lines = [joined if l is a else l for l in lines if l is not b]
+
+    def strays(ln) -> list:
+        """Small marks after a line on its row that were not read (a 「）。」 the service missed), one after another: covered with
+        the line, so they don't stay on the scan beside the text written back."""
+        x0, y0, x1, y1 = ln["bbox"]
+        hh = ln["char_h"]
+        out_, reach, found = [], x1, True
+        while found:
+            found = False
+            for g in pieces:
+                if junk(g):
+                    continue
+                r = rect(g)
+                if (reach - 1 <= r.x0 <= reach + 4 * hh and r.y0 >= y0 - 0.5 * hh and r.y1 <= y1 + 0.5 * hh
+                        and max(r.width, r.height) <= 1.5 * hh and tuple(r + (-1, -1, 1, 1)) not in out_
+                        and not any(o is not ln and fitz.Rect(o["bbox"]).intersects(r) for o in lines)):
+                    out_.append(tuple(r + (-1, -1, 1, 1)))
+                    reach, found = max(reach, r.x1), True
+        return out_
 
     paras = {}
     for ln in lines:
@@ -586,6 +654,7 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
                     edges += max(abs(a[0] - c2[0]), abs(a[1] - c2[1]), abs(a[2] - c2[2])) > INK_LEVEL
         busy = steps > 0 and edges / steps > BUSY_SHARE
         zy = has_zhuyin(ls)
+        out.templates += [l for l in ls if not in_table(l) and template(l)]
         if busy or zy or any(in_table(l) or template(l) for l in ls):
             out.kept_lines += ls
             if not any(in_table(l) or template(l) for l in ls):   # text in a table is counted with the table; a template is no puzzle
@@ -593,6 +662,7 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
             continue
         for l in ls:
             out.paper[len(out.lines)] = _paper_around(l, cell, px, text_mask, ink, w, paper)
+            l["cover"] = l.get("cover", []) + strays(l)
             out.lines.append(l)
     # what is kept stays on the scan as ink: the rewritten text must keep clear of it like of a picture
     for ls in _by_para(out.kept_lines):
@@ -609,6 +679,19 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     for ln in lines:
         if in_table(ln):
             out.table_lines.append((ln, _paper_around(ln, cell, px, text_mask, ink, w, paper)))
+    # cells with print in them but no text read: the service often misses a character standing alone (a 生字 column)
+    for _t, cells in out.table_cells:
+        for c in cells:
+            if any(c.contains(centre(ln)) for ln in lines):
+                continue
+            x0, y0, x1, y1 = cell((c.x0 + 4, c.y0 + 4, c.x1 - 4, c.y1 - 4))
+            if x1 <= x0 or y1 <= y0:
+                continue
+            # strokes: clearly darker than the cell's own paper (yellowed or unevenly lit paper is no print)
+            greys = [sum(px(x, y)) / 3 for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+            ground = sorted(greys)[len(greys) // 2]
+            if sum(1 for g in greys if g < ground - 70) >= 4:
+                out.unread_cells.append(c)
     # a picture book's page: the picture runs to the page's edges (a worksheet or an article has white margins). Such a
     # page is treated like a picture-book PDF, where the illustration is one big picture: the text is written on it (with
     # the backing where needed) instead of keeping clear of every cloud and tree (author's decision 2026-12-26)
@@ -732,6 +815,55 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
             result["lines"][no], result["angles"][no] = got["lines"], got["angle"]
             store(key, got)
     return result
+
+
+REREAD_DPI = 300
+
+
+def reread_cells(page, cells: List[fitz.Rect], client, lookup, store) -> tuple:
+    """Read the given cells once more: cut out (with a margin), stacked into one picture, sent in a single request (a
+    character alone in a cell is easier to read on its own). Returns (lines in page coordinates, requests sent)."""
+    from PIL import Image
+    k = REREAD_DPI / 72.0
+    pix = page.get_pixmap(dpi=REREAD_DPI, colorspace=fitz.csGRAY, alpha=False)
+    im = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    crops, y = [], 30
+    for c in cells:
+        r = (c + (2, 2, -2, -2))
+        box = (max(0, int(r.x0 * k)), max(0, int(r.y0 * k)), min(im.width, int(r.x1 * k)), min(im.height, int(r.y1 * k)))
+        if box[2] - box[0] < 8 or box[3] - box[1] < 8:
+            continue
+        crops.append((c, box, y))
+        y += box[3] - box[1] + 60
+    if not crops:
+        return [], 0
+    width = max(b[2] - b[0] for _c, b, _y in crops) + 60
+    mosaic = Image.new("L", (width, y), 255)
+    for _c, b, top in crops:
+        mosaic.paste(im.crop(b), (30, top))
+    buf = io.BytesIO()
+    mosaic.save(buf, "JPEG", quality=90)
+    data = buf.getvalue()
+    key = picture_key(data)
+    hit, sent = lookup(key), 0
+    if hit is None:
+        try:
+            hit = {"lines": lines_from_vision(client.annotate(data), dpi=REREAD_DPI)}
+        except Exception:
+            return [], 1
+        sent = 1
+        store(key, hit)
+    out = []
+    for n, ln in enumerate(hit["lines"]):
+        cy = (ln["bbox"][1] + ln["bbox"][3]) / 2 * k            # in mosaic pixels
+        owner = next(((c, b, top) for c, b, top in crops if top - 20 <= cy <= top + (b[3] - b[1]) + 20), None)
+        if owner is None:
+            continue
+        c, b, top = owner
+        dx, dy = b[0] / k - 30 / k, b[1] / k - top / k          # mosaic pt -> page pt
+        move = lambda bb: (bb[0] + dx, bb[1] + dy, bb[2] + dx, bb[3] + dy) if bb else bb
+        out.append(dict(ln, bbox=move(ln["bbox"]), chars=[(ch, move(bb)) for ch, bb in ln["chars"]], block=9000 + n, para=0))
+    return out, sent
 
 
 def straighten_pages(in_path: str, out_path: str, angles: Dict[int, float]) -> None:

@@ -505,6 +505,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     if any((fitz.Rect(t.bbox) + (-1, -1, 1, 1)).contains(c) for t in texts):
                         reach = ln.get("reach", 0) * ln["char_h"] * 1.1     # a closing quote the service missed, still on the scan
                         erase.append((fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5 + reach, 1.5), scan.paper[i]))
+                        erase += [(fitz.Rect(r), scan.paper[i]) for r in ln.get("cover", [])]   # its blank's line, marks not read
             # a label's blank (「姓名：＿＿＿」) follows the label: the old line, at the foot of the small original label, would
             # cross the bigger label written back; it is covered and drawn again from the new label's end, at its foot
             blanks = []
@@ -531,6 +532,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             # the text of the tables' cells, written back in its cell: one size for a table where it can (the biggest at which
             # every cell takes its text, down to half), else cell by cell; a cell that can't take its text stays as it is
             covered = []
+            in_cells = {}                                # boxes written in table cells: id -> the cell
             for trect, items in cells_on[no]:
                 if not items:
                     continue
@@ -561,6 +563,7 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     else:
                         x0 = min(max(src.x0 - PAD, inner.x0), inner.x1 - max(widths) - 2 * PAD)
                         per_out[0].append((x0, top - PAD, inner.width, lines, size, "left", False))
+                    in_cells[id(per_out[0][-1])] = inner
                     covered += [(r, it["paper"]) for r in it["rects"]]
                 if left_out:
                     info["tables"] += 1
@@ -573,7 +576,8 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
             buf = io.BytesIO()
             c = canvas.Canvas(buf, pagesize=(W, H))
             for k in range(n_out):
-                for x0, y0, avail_w, lines, size, align, full in per_out[k]:
+                for entry in per_out[k]:
+                    x0, y0, avail_w, lines, size, align, full = entry
                     if not lines:
                         continue
                     widths = [sum(t.width for t in ln) for ln, _ in lines]
@@ -585,7 +589,14 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                     # on a light, calm part (sky, wall, margin) the text sits straight on the page like the original text did
                     # (on a scan the text may have stood on a dark band: black text there always gets the backing)
                     under = fitz.Rect(bx, y0, bx + box_w, y0 + box_h)
-                    if _needs_backing(sample, under) and (opts.backing or (scan is not None and _dark(sample, under))):
+                    cell = in_cells.get(id(entry))
+                    if cell is not None:
+                        # in a table cell the grid lines next to the text are no reason for a backing (it would cover them);
+                        # only a dark cell gets one
+                        back = _dark(sample, cell + (2, 2, -2, -2))
+                    else:
+                        back = _needs_backing(sample, under) and (opts.backing or (scan is not None and _dark(sample, under)))
+                    if back:
                         c.setFillColor(colors.white)
                         c.setFillAlpha(BACKING_ALPHA)
                         c.roundRect(bx, top - box_h, box_w, box_h, 6, stroke=0, fill=1)
@@ -604,6 +615,19 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                                 c.drawString(x, base, t.text)
                             x += t.width
                         yy -= h
+                if k == 0 and scan is not None:
+                    # a fill-in template (「＿＿愈＿＿」) stays as it is, sitting on its line; its characters get their zhuyin
+                    # beside them, at their own size (author's request 2026-12-27)
+                    from zhuyin.scan_ocr import GLYPH_HEIGHT, HAN as HAN_CHAR
+                    for tl in scan.templates:
+                        readings = [r for r in annotate(tl["text"]) if HAN_CHAR.match(r["char"])]
+                        boxes = [b for ch, b in tl["chars"] if HAN_CHAR.match(ch)]
+                        for r, b in zip(readings, boxes):
+                            if not r.get("zy") or b is None:
+                                continue
+                            size = (b[3] - b[1]) / GLYPH_HEIGHT
+                            centre = H - (b[1] + b[3]) / 2           # reportlab: y grows upwards
+                            painter.draw(c, b[0] - 0.05 * size, centre - 0.38 * size, size, r["zy"])
                 if k == 0:
                     for xs, foot, xe in blanks:
                         c.setStrokeColor(colors.Color(0.35, 0.35, 0.35))
