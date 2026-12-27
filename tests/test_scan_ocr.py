@@ -377,3 +377,44 @@ def test_a_fill_in_template_keeps_its_place_and_gets_zhuyin_beside_it():
     assert page.get_text().count("ㄩ") >= 4                    # two in 「例：雨愈下愈大。」 (雨 ㄩˇ, 愈 ㄩˋ) and the two template ones
     low = [w for w in page.get_text("words") if w[1] > 140 and "ㄩ" in w[4]]
     assert len(low) == 2                                       # beside the template's 愈, down on its line
+
+
+def _ln(text, bbox, h=15.0, block=0, para=0):
+    return {"text": text, "bbox": bbox, "char_h": h, "block": block, "para": para, "chars": []}
+
+
+def test_tone_look_alikes_after_zhuyin_become_tone_marks():
+    assert so._ocr_noise("「ㄅㄚˋ ㄅㄚ'」") == "「ㄅㄚˋ ㄅㄚ˙」"
+    assert so._ocr_noise("ㄇㄚ´ ㄇㄚ`") == "ㄇㄚˊ ㄇㄚˋ"
+    assert so._ocr_noise("I'm 7:30") == "I'm 7:30"             # not after a zhuyin letter: left alone
+
+
+def test_a_centred_poem_keeps_its_lines_and_sizes():
+    lines = [_ln("雨落在荷葉上，", (246, 244, 350, 260), 15.5), _ln("咚咚，咚咚；", (254, 278, 342, 293), 14.8),
+             _ln("雨落在我的傘上，", (237, 312, 357, 328), 14.4, para=1)]
+    blocks = so.text_dict(lines)["blocks"]
+    assert len(blocks) == 3                                      # one block per line, not one paragraph
+    assert len({b["lines"][0]["spans"][0]["size"] for b in blocks}) == 1     # 15.5 / 14.8 / 14.4: one size
+
+
+def test_list_items_and_poem_lines_are_not_joined_but_early_wraps_are():
+    from zhuyin.document_extractor import TextBlock, _merge_wrapped_lines
+    tb = lambda text, bbox, size=13.0: TextBlock(text=text, size=size, bbox=bbox)
+    items = [tb("4. 參觀博物館時，請不要大聲說話，要排隊。", (60, 183, 560, 197)), tb("5. 午餐由學校準備。", (60, 212, 300, 225))]
+    assert len(_merge_wrapped_lines(items)) == 2
+    poem = [tb("我把耳朵貼近窗戶，", (226, 414, 364, 430), 17), tb("聽雨說了一整個下午的話。", (202, 447, 388, 465), 17)]
+    assert len(_merge_wrapped_lines(poem)) == 2
+    story = [tb("小兔子說：「謝謝你，小熊！今天是我最快樂的一", (65, 515, 505, 544), 24), tb("天。」", (65, 567, 125, 595), 24),
+             tb("小熊收起雨傘，覺得心裡暖和和的。他想：原來一把傘，", (65, 634, 565, 663), 24)]
+    merged = _merge_wrapped_lines(story)
+    assert merged[0].text.endswith("一天。」")
+
+
+def test_boxes_drawn_with_lines_are_found():
+    from zhuyin.overlay_layout import _drawn_frames
+    doc = fitz.open()
+    p = doc.new_page()
+    for a, b in (((56, 185), (567, 185)), ((56, 245), (567, 245)), ((56, 185), (56, 245)), ((567, 185), (567, 245))):
+        p.draw_line(a, b, color=(0.6, 0.6, 0.6), dashes="[8 2.5] 0")
+    p.draw_line((60, 400), (300, 400), color=(0, 0, 0))          # an answer line alone is no box
+    assert [tuple(round(v) for v in r) for r in _drawn_frames(p)] == [(56, 185, 567, 245)]

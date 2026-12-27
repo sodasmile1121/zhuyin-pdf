@@ -25,12 +25,37 @@ ZY_LETTER = re.compile(r"[ㄅ-ㄩㆠ-ㆿ]")
 TONES = "ˊˇˋ˙"
 
 
+_FONT = None
+_S2T = None
+
+
+def _traditional(c: str) -> str:
+    """A Simplified character the service sometimes returns (鲜 for 鮮): our font has no glyph for it, so it is turned into
+    its Traditional form (only characters the font lacks, so 干 or 发 with several Traditional forms are never touched)."""
+    global _FONT, _S2T
+    if _FONT is None:
+        import os
+        _FONT = fitz.Font(fontfile=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "NotoSansTC-Regular.ttf"))
+        from opencc import OpenCC
+        _S2T = OpenCC("s2t")
+    if not HAN.match(c) or _FONT.has_glyph(ord(c)):
+        return c
+    t = _S2T.convert(c)
+    return t if len(t) == 1 and _FONT.has_glyph(ord(t)) else c
+
+
 def _ocr_noise(text: str) -> str:
-    """A tone mark with no zhuyin letter beside it is a speck read as one; a lone ㄧ among characters is 一."""
+    """A tone mark with no zhuyin letter beside it is a speck read as one; a lone ㄧ among characters is 一; a Simplified
+    character the font lacks becomes Traditional."""
+    text = "".join(_traditional(c) for c in text)
     letters = ZY_LETTER.findall(text)
     if len(letters) == 1 and letters[0] == "ㄧ":
         text = text.replace("ㄧ", "一")
     text = re.sub(r"(?<=[\u4e00-\u9fff])[-－—–─‐](?=[\u4e00-\u9fff])", "一", text)   # 「第-次」: 一 read as a dash
+    # tone marks typed after zhuyin letters come back as look-alike punctuation (ㄅㄚ˙ read as ㄅㄚ')
+    text = re.sub(r"(?<=[ㄅ-ㄩ])['’‘＇·・•]", "˙", text)
+    text = re.sub(r"(?<=[ㄅ-ㄩ])[´]", "ˊ", text)
+    text = re.sub(r"(?<=[ㄅ-ㄩ])[`｀]", "ˋ", text)
     out = []
     for i, c in enumerate(text):
         if c in TONES and not ((i > 0 and ZY_LETTER.match(text[i - 1])) or (i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))):
@@ -195,14 +220,19 @@ def _line(chars: list, block_id: int, para_id: int) -> Optional[dict]:
     hs = [b[3] - b[1] for c, b in chars if b and HAN.match(c)] or [b[3] - b[1] for b in boxes]
     h = median(hs)
     # a gap wider than one and a half characters is a blank left for writing (「（　　　）」): keep it as ideographic spaces
-    text, prev = "", None
+    # (a space between zhuyin syllables, 「ㄇㄚ ㄇㄚ」, stays as an ideographic space)
+    text, prev, zy_space = "", None, False
     for c, b in chars:
         if c == " ":
             if text and text[-1].isascii() and text[-1] != " ":
                 text += " "
+            zy_space = bool(text) and bool(BOPOMOFO.match(text[-1]))
             continue
         if prev and b and b[0] - prev[2] > 1.5 * h:
             text += "　" * max(1, round((b[0] - prev[2]) / h))
+        elif zy_space and BOPOMOFO.match(c):
+            text += "　"
+        zy_space = False
         text += c
         prev = b or prev
     bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
@@ -338,11 +368,24 @@ def _join_brackets(lines: List[dict]) -> List[dict]:
         elif set(ln["text"]) <= PUNCT:
             right = [(j, o) for j, o in enumerate(lines) if j != i and j not in gone and o["text"] and row(o, ln)
                      and o["bbox"][0] >= ln["bbox"][2] - 1 and o["bbox"][0] - ln["bbox"][2] < 1.2 * max(h, o["char_h"])]
-            if not right:
+            # punctuation pushed onto a row of its own, below a line and at its left edge (「……麵包」 / 「。」): it ends that line
+            # (only when nothing else is on its row: a row that starts with 「，」 and runs on is no such row)
+            alone = not any(j != i and j not in gone and o["text"] and row(o, ln) for j, o in enumerate(lines))
+            above = [(j, o) for j, o in enumerate(lines) if alone and j != i and j not in gone and o["text"]
+                     and 0 <= ln["bbox"][1] - o["bbox"][3] < 1.6 * o["char_h"] and abs(ln["bbox"][0] - o["bbox"][0]) < 1.5 * o["char_h"]
+                     and not set(o["text"]) <= PUNCT]
+            if right:
+                j, host = min(right, key=lambda jo: jo[1]["bbox"][0])
+                host["text"] = ln["text"] + host["text"]
+                host["chars"] = ln["chars"] + host["chars"]
+            elif above:                                # its text ends the line above; the mark itself is only covered
+                j, host = max(above, key=lambda jo: jo[1]["bbox"][3])
+                host["text"] += ln["text"]
+                host["cover"] = host.get("cover", []) + [tuple(fitz.Rect(ln["bbox"]) + (-1.5, -1.5, 1.5, 1.5))]
+                gone.add(i)
                 continue
-            j, host = min(right, key=lambda jo: jo[1]["bbox"][0])
-            host["text"] = ln["text"] + host["text"]
-            host["chars"] = ln["chars"] + host["chars"]
+            else:
+                continue
         else:
             continue
         b, c = host["bbox"], ln["bbox"]
@@ -368,16 +411,26 @@ def _split_vertical(lines: List[dict]) -> List[dict]:
 LIST_ITEM = re.compile(r"^\s*(\d+\s*[.、．)）]|[（(][一二三四五六七八九十\d]+[）)]|[一二三四五六七八九十]+、|[①-⑳])")
 
 
+def _centred_pair(a: dict, b: dict) -> bool:
+    """Two lines one under the other, centred on the same axis but starting at different places: lines of a centred poem
+    (「雨落在荷葉上，」 / 「咚咚，咚咚；」), each a line of its own, not one paragraph wrapped."""
+    h = max(a["char_h"], b["char_h"])
+    ca, cb = (a["bbox"][0] + a["bbox"][2]) / 2, (b["bbox"][0] + b["bbox"][2]) / 2
+    return (abs(ca - cb) <= 0.5 * h and abs(a["bbox"][0] - b["bbox"][0]) >= 0.4 * h
+            and 0 <= b["bbox"][1] - a["bbox"][3] <= 2.5 * h)
+
+
 def text_dict(lines: List[dict]) -> dict:
     """The lines as page.get_text("dict") would give them: one block per paragraph of the recognition service, except that
     a line starting with a list marker (「2.」「（一）」「三、」) starts a block of its own, and lines of one paragraph that sit
     side by side (labels on one row 「班級：　座號：」, or two columns read as one) go to separate blocks, each keeping the
     lines below it."""
-    groups, item = {}, {}
+    groups, item, prev = {}, {}, {}
     for ln in lines:
         para = (ln["block"], ln["para"])
-        if para in item and LIST_ITEM.match(ln["text"]):
+        if para in item and (LIST_ITEM.match(ln["text"]) or _centred_pair(prev[para], ln)):
             item[para] += 1
+        prev[para] = ln
         item.setdefault(para, 0)
         key = para + (item[para],)
         cols = groups.setdefault(key, [])
@@ -401,15 +454,24 @@ def text_dict(lines: List[dict]) -> dict:
             col_right = max(q["x1"] for q in pieces if min(q["x1"], p["x1"]) - max(q["x0"], p["x0"]) > 0) if pieces else right
             if (last["bbox"][2] >= col_right - 1.5 * hh and abs(first["bbox"][0] - p["x0"]) <= 1.0 * hh
                     and abs(first["char_h"] - hh) <= 0.2 * hh and 0 <= first["bbox"][1] - last["bbox"][3] <= 2.0 * hh
-                    and not LIST_ITEM.match(first["text"])):
+                    and not LIST_ITEM.match(first["text"]) and not _centred_pair(last, first)):
                 p["lines"] += c["lines"]
                 p["x1"] = max(p["x1"], c["x1"])
                 continue
         joined.append(c)
+    # the measured height of the characters wavers a little from line to line: sizes within a tenth of the page's usual one
+    # are that size (a poem's lines would otherwise come out at 17.2, 18 and 18.4 pt)
+    weights = Counter()
+    for ln in lines:
+        weights[round(ln["char_h"], 1)] += len(ln["text"])
+    usual = weights.most_common(1)[0][0] if weights else 0
+    common = sorted(v for v, n in weights.items() for _ in range(n) if abs(v - usual) <= 0.1 * usual)
+    usual = common[len(common) // 2] if common else usual
+    size = lambda ln: round((usual if abs(ln["char_h"] - usual) <= 0.1 * usual else ln["char_h"]) / GLYPH_HEIGHT, 1)
     out = []
     for cols in [joined]:
         for c in cols:
-            ls = [{"bbox": ln["bbox"], "dir": (1.0, 0.0), "spans": [{"text": ln["text"], "size": round(ln["char_h"] / GLYPH_HEIGHT, 1),
+            ls = [{"bbox": ln["bbox"], "dir": (1.0, 0.0), "spans": [{"text": ln["text"], "size": size(ln),
                                                                       "bbox": ln["bbox"]}]} for ln in c["lines"]]
             bb = (min(l["bbox"][0] for l in ls), min(l["bbox"][1] for l in ls), max(l["bbox"][2] for l in ls), max(l["bbox"][3] for l in ls))
             out.append({"type": 0, "bbox": bb, "lines": ls})
@@ -445,6 +507,9 @@ class ScanLayout:
 
 def analyse_scan(page, lines: List[dict]) -> ScanLayout:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    # its own copies: the lines are worked on below (marks covered, a full stop put back), and the same lines are analysed
+    # more than once (the conversion first looks for unread table cells, then lays the page out)
+    lines = [dict(l, chars=list(l["chars"]), cover=list(l.get("cover", []))) for l in lines]
     pix = page.get_pixmap(dpi=2 * LAYOUT_DPI, colorspace=fitz.csRGB, alpha=False)
     big = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     w, h, k = pix.width // 2, pix.height // 2, LAYOUT_DPI / 72.0
@@ -610,24 +675,113 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
                       cover=a.get("cover", []) + b.get("cover", []) + [tuple(under + (-1, -2, 1, 2))])
         lines = [joined if l is a else l for l in lines if l is not b]
 
+    # a picture book's page: the picture runs to the page's edges (a worksheet or an article has white margins). Such a
+    # page is treated like a picture-book PDF, where the illustration is one big picture: the text is written on it (with
+    # the backing where needed) instead of keeping clear of every cloud and tree (author's decision 2026-12-26)
+    band = max(2, int(0.04 * min(w, h)))
+    border = [i for y in range(h) for x in range(w) if x < band or y < band or x >= w - band or y >= h - band
+              for i in (y * w + x,)]
+    out.picture_page = bool(border) and sum(solid[i] for i in border) / len(border) >= PICTURE_PAGE_EDGE
+
     def strays(ln) -> list:
         """Small marks after a line on its row that were not read (a 「）。」 the service missed), one after another: covered with
         the line, so they don't stay on the scan beside the text written back."""
         x0, y0, x1, y1 = ln["bbox"]
         hh = ln["char_h"]
         out_, reach, found = [], x1, True
+        # (after an opening bracket the blank inside it comes first: 「一道（」 …… 「）。」; otherwise the marks follow at once)
+        # (and when the brackets were read closed up, 「（）」, the real ones lie further right)
+        far = 4 * hh if ln["text"][-1:] in OPENING or ln["text"].endswith("\u3000）") else 1.2 * hh
         while found:
             found = False
             for g in pieces:
                 if junk(g):
                     continue
                 r = rect(g)
-                if (reach - 1 <= r.x0 <= reach + 4 * hh and r.y0 >= y0 - 0.5 * hh and r.y1 <= y1 + 0.5 * hh
+                if (reach - 1 <= r.x0 <= reach + far and r.y0 >= y0 - 0.5 * hh and r.y1 <= y1 + 0.5 * hh
                         and max(r.width, r.height) <= 1.5 * hh and tuple(r + (-1, -1, 1, 1)) not in out_
                         and not any(o is not ln and fitz.Rect(o["bbox"]).intersects(r) for o in lines)):
                     out_.append(tuple(r + (-1, -1, 1, 1)))
                     reach, found = max(reach, r.x1), True
+        if not out_:                                   # dots too small to count as ink (an ellipsis 「……」): the dark marks
+            dots = sorted((r for r in dark_marks(fitz.Rect(x1 - 1, y0 - 0.5 * hh, x1 + 4 * hh, y1 + 0.5 * hh), least=3)
+                           if max(r.width, r.height) <= 0.5 * hh and r.y0 >= y0 - 0.2 * hh and r.y1 <= y1 + 0.2 * hh
+                           and not any(o is not ln and fitz.Rect(o["bbox"]).intersects(r) for o in lines)), key=lambda r: r.x0)
+            reach = x1
+            for r in dots:
+                if r.x0 > reach + 1.0 * hh:
+                    break
+                out_.append(tuple(r + (-1, -1, 1, 1)))
+                reach = max(reach, r.x1)
         return out_
+
+    paper_grey = sum(paper) / 3
+
+    def dark_marks(area: fitz.Rect, least: int = 4, drop: float = 80, z: float = 2.0) -> list:
+        """Dark marks wholly inside `area` (pt), found on their own at 144 dpi: black punctuation on a white cloud of a grey
+        sky is part of the cloud's piece of ink, and the dots of an ellipsis are too small to count as ink at all."""
+        area = area & page.rect
+        if area.is_empty or area.width < 2 or area.height < 2:
+            return []
+        crop = page.get_pixmap(matrix=fitz.Matrix(z, z), clip=area, colorspace=fitz.csGRAY, alpha=False)
+        cw, ch, values = crop.width, crop.height, crop.samples
+        ground = max(paper_grey, sorted(values)[len(values) // 2])    # the paper, or the cloud / bubble the marks sit on
+        level = min(ground - drop, 140)
+        dark = bytearray(1 if v < level else 0 for v in values)
+        marks, seen_ = [], bytearray(cw * ch)
+        for start in range(cw * ch):
+            if not dark[start] or seen_[start]:
+                continue
+            q, n = deque([start]), 0
+            seen_[start] = 1
+            a0 = a1 = start % cw
+            b0 = b1 = start // cw
+            while q:
+                i = q.popleft()
+                n += 1
+                x, y = i % cw, i // cw
+                a0, a1, b0, b1 = min(a0, x), max(a1, x), min(b0, y), max(b1, y)
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        xx, yy = x + dx, y + dy
+                        if 0 <= xx < cw and 0 <= yy < ch and dark[yy * cw + xx] and not seen_[yy * cw + xx]:
+                            seen_[yy * cw + xx] = 1
+                            q.append(yy * cw + xx)
+            if n >= least and a0 > 0 and b0 > 0 and a1 < cw - 1 and b1 < ch - 1:     # not part of something running out of the area
+                marks.append(fitz.Rect(area.x0 + a0 / z, area.y0 + b0 / z, area.x0 + (a1 + 1) / z, area.y0 + (b1 + 1) / z))
+        return marks
+
+    def strays_below(ls) -> list:
+        """Punctuation pushed onto a row of its own below a paragraph's last line (「。」」), not read: covered too."""
+        last = ls[-1]
+        hh = last["char_h"]
+        left = min(l["bbox"][0] for l in ls)
+        fits = lambda r: (last["bbox"][3] - 0.2 * hh <= r.y0 <= last["bbox"][3] + 1.6 * hh and left - 1 <= r.x0 <= left + 2.5 * hh
+                          and max(r.width, r.height) <= 1.5 * hh and not any(fitz.Rect(o["bbox"]).intersects(r) for o in lines))
+        found = [rect(g) for g in pieces if not junk(g) and fits(rect(g))]
+        if not found:                                  # on a cloud or a coloured patch: the dark marks themselves
+            area = fitz.Rect(left - 2, last["bbox"][3] - 0.2 * hh - 1, left + 4 * hh, last["bbox"][3] + 3.2 * hh)
+            found = [r for r in dark_marks(area) if fits(r)]
+        return sorted(tuple(r + (-1, -1, 1, 1)) for r in found)
+
+    # a full stop after a heading that is not on the scan (a copier's speck read as 「。」, which the service does now and
+    # then): a real 。 is a ring about a third of a character high. Only headings are checked (one short line of its own,
+    # set larger than the text, no other punctuation): a sentence's full stop is left alone
+    usual_h = median([l["char_h"] for l in lines]) if lines else 0
+    one_line = Counter((l["block"], l["para"]) for l in lines)
+    for ln in lines:
+        if not ln["text"].endswith("。") or not ln["chars"] or ln["chars"][-1][0] != "。" or not ln["chars"][-1][1]:
+            continue
+        if (one_line[(ln["block"], ln["para"])] != 1 or len(ln["text"]) > 16 or ln["char_h"] < 1.1 * usual_h
+                or any(c in PUNCT for c in ln["text"][:-1])):
+            continue
+        hh, box = ln["char_h"], fitz.Rect(ln["chars"][-1][1])
+        area = fitz.Rect(box.x0 - 0.3 * hh, box.y0 - 0.3 * hh, box.x1 + 1.0 * hh, box.y1 + 0.5 * hh)   # (its box is often narrow)
+        # (a thin, light ring comes apart into bits: they are taken together)
+        bits = [r for r in dark_marks(area, least=2, drop=40, z=3.0) if r.x0 >= box.x0 - 0.15 * hh]
+        whole = fitz.Rect(min(r.x0 for r in bits), min(r.y0 for r in bits), max(r.x1 for r in bits), max(r.y1 for r in bits)) if bits else None
+        if whole is None or max(whole.width, whole.height) < 0.22 * hh:
+            ln["text"] = ln["text"][:-1]
 
     paras = {}
     for ln in lines:
@@ -654,15 +808,38 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
                     edges += max(abs(a[0] - c2[0]), abs(a[1] - c2[1]), abs(a[2] - c2[2])) > INK_LEVEL
         busy = steps > 0 and edges / steps > BUSY_SHARE
         zy = has_zhuyin(ls)
+        # on a picture book's page a short string with no Chinese characters (「88」 read off two little figures) is part of
+        # the picture: it is left alone (not covered, not rewritten, not counted)
+        if out.picture_page and not any(HAN.match(c) for l in ls for c in l["text"]) and sum(len(l["text"].strip()) for l in ls) <= 4:
+            continue
         out.templates += [l for l in ls if not in_table(l) and template(l)]
         if busy or zy or any(in_table(l) or template(l) for l in ls):
             out.kept_lines += ls
             if not any(in_table(l) or template(l) for l in ls):   # text in a table is counted with the table; a template is no puzzle
                 out.kept_regions += 1
             continue
-        for l in ls:
+        # (only for a paragraph left open: a closing quote had to be added, or it ends on a character; one that ends on
+        # punctuation, 「（　　　）」, has its marks to the right)
+        open_end = bool(ls[-1].get("reach")) or bool(HAN.match(ls[-1]["text"][-1:]))
+        right_marks = [strays(l) for l in ls]          # (looked for first: marks right after the text are what was missed)
+        below = strays_below(ls) if open_end and not right_marks[-1] else []
+        if below:
+            last = ls[-1]
+            last["cover"] = last.get("cover", []) + below
+            dot = any(max(r[2] - r[0], r[3] - r[1]) <= 0.6 * last["char_h"] + 2 for r in below)    # a 。 among them
+            body = last["text"].rstrip("」』")
+            if dot and body[-1:] not in "。！？…":                 # its full stop (before any closing quote)
+                last["text"] = body + "。" + last["text"][len(body):]
+        for l, marks in zip(ls, right_marks):
             out.paper[len(out.lines)] = _paper_around(l, cell, px, text_mask, ink, w, paper)
-            l["cover"] = l.get("cover", []) + strays(l)
+            l["cover"] = l.get("cover", []) + marks
+            # an ellipsis read as a single dot (「啦.」 for 「啦……」): the dots after it say so
+            tiny = [m for m in marks if max(m[2] - m[0], m[3] - m[1]) <= 0.5 * l["char_h"] + 2]
+            if re.search(r"[.．‧·…]+$", l["text"]) and len(tiny) >= 2:
+                l["text"] = re.sub(r"[.．‧·…]+$", "……", l["text"])
+            # the last of them a small dot, and the sentence has no end: it was the full stop
+            if marks and l["text"][-1:] not in "。！？…" and max(marks[-1][2] - marks[-1][0], marks[-1][3] - marks[-1][1]) <= 0.8 * l["char_h"] + 2:
+                l["text"] += "。"
             out.lines.append(l)
     # what is kept stays on the scan as ink: the rewritten text must keep clear of it like of a picture
     for ls in _by_para(out.kept_lines):
@@ -692,13 +869,6 @@ def analyse_scan(page, lines: List[dict]) -> ScanLayout:
             ground = sorted(greys)[len(greys) // 2]
             if sum(1 for g in greys if g < ground - 70) >= 4:
                 out.unread_cells.append(c)
-    # a picture book's page: the picture runs to the page's edges (a worksheet or an article has white margins). Such a
-    # page is treated like a picture-book PDF, where the illustration is one big picture: the text is written on it (with
-    # the backing where needed) instead of keeping clear of every cloud and tree (author's decision 2026-12-26)
-    band = max(2, int(0.04 * min(w, h)))
-    border = [i for y in range(h) for x in range(w) if x < band or y < band or x >= w - band or y >= h - band
-              for i in (y * w + x,)]
-    out.picture_page = bool(border) and sum(solid[i] for i in border) / len(border) >= PICTURE_PAGE_EDGE
     return out
 
 

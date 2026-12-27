@@ -260,9 +260,15 @@ def _merge_char_blocks(blocks: List[TextBlock]):
     return rest + leftover + merged, fallback
 
 
+LIST_ITEM = re.compile(r"^\s*(\d+\s*[.、．)）]|[（(][一二三四五六七八九十\d]+[）)]|[一二三四五六七八九十]+、|[①-⑳])")
+
+
 def _merge_wrapped_lines(blocks: List[TextBlock]) -> List[TextBlock]:
     """Some PDFs store each line of a paragraph as a separate block.
-    Previous line reaches the right margin, same font size, line gap under about 1.5 lines -> same paragraph."""
+    Previous line reaches the right margin (or stopped short of it only because the next characters could not start a line),
+    same font size, line gap under about 1.5 lines -> same paragraph.
+    Not when the next line starts a list item (「5.」), nor when it sticks out on both sides of the previous one about the
+    same centre (lines of a centred poem: the previous one did not stop at the margin)."""
     if not blocks:
         return blocks
     right = max(b.bbox[2] for b in blocks)
@@ -270,8 +276,16 @@ def _merge_wrapped_lines(blocks: List[TextBlock]) -> List[TextBlock]:
     for b in blocks[1:]:
         p = merged[-1]
         gap = b.bbox[1] - p.bbox[3]
-        if (abs(b.size - p.size) < 0.5 and p.bbox[2] >= right - 1.5 * p.size
-                and -0.5 * p.size <= gap < 1.25 * p.size):
+        # (or the line stopped early only because its next character and the closing marks after it would not fit: 「……最快樂的一」
+        # / 「天。」」, a line can't start with 。」)
+        lead = len(re.match(r"^.[。，、；：！？」』）〉》]*", b.text).group(0)) if b.text else 1
+        forced = (p.bbox[2] + lead * p.size > right - 0.5 * p.size and p.text and p.text[-1] not in "。！？」』）…：；"
+                  and lead > 1)
+        if (abs(b.size - p.size) < 0.5 and (p.bbox[2] >= right - 1.5 * p.size or forced)
+                and -0.5 * p.size <= gap < 1.25 * p.size
+                and not LIST_ITEM.match(b.text)
+                and not (b.bbox[0] < p.bbox[0] - 0.5 * p.size and b.bbox[2] > p.bbox[2] + 0.5 * p.size
+                         and abs((b.bbox[0] + b.bbox[2]) - (p.bbox[0] + p.bbox[2])) < 0.6 * p.size)):
             p.text += b.text
             p.bbox = _union(p.bbox, b.bbox)
         else:
@@ -303,6 +317,18 @@ COLUMN_MIN_WIDTH = 0.3        # ... and lines at least this wide (fraction of th
 
 
 def _ordered_paragraphs(blocks: List[TextBlock], width: float) -> List[TextBlock]:
+    """_in_reading_order, then punctuation that starts a block (a paragraph that runs on below a picture: 「……怎麼種菜」 /
+    picture / 「、怎麼澆水……」) is handed back to the end of the block before it: no line may start with it."""
+    out = _in_reading_order(blocks, width)
+    for prev, b in zip(out, out[1:]):
+        lead = re.match(r"^[、，。；：！？」』）〉》]+", b.text)
+        if lead and abs(b.size - prev.size) <= 0.15 * prev.size and len(b.text) > len(lead.group(0)):
+            prev.text += lead.group(0)
+            b.text = b.text[len(lead.group(0)):]
+    return out
+
+
+def _in_reading_order(blocks: List[TextBlock], width: float) -> List[TextBlock]:
     """Reading order plus wrapped-line merging. Two text columns side by side are read one after the other (the left column
     first), with anything spanning both (a title) before or after them; otherwise top to bottom, left to right.
     Without this, lines at the same height in two columns were interleaved and joined into one paragraph."""
@@ -354,10 +380,11 @@ def _align(b: TextBlock, x0: float, x1: float, peers: Sequence[TextBlock] = ()) 
     but not its right edge, with another block on the page is body text that happens to sit near the middle (a paragraph's
     one long line), not a centred title: centred lines of equal length share both edges, left-aligned ones only the left."""
     w = x1 - x0
-    cx = (b.bbox[0] + b.bbox[2]) / 2
-    if not (abs(cx - (x0 + x1) / 2) < 0.04 * w and (b.bbox[2] - b.bbox[0]) < 0.7 * w):
+    mid = lambda o: abs((o.bbox[0] + o.bbox[2]) / 2 - (x0 + x1) / 2) < 0.04 * w and (o.bbox[2] - o.bbox[0]) < 0.7 * w
+    if not mid(b):
         return "left"
-    if any(o is not b and abs(o.bbox[0] - b.bbox[0]) < 2 and abs(o.bbox[2] - b.bbox[2]) > 6 for o in peers):
+    # (a peer that is itself a short centred line doesn't count: lines of a centred poem may start at the same place)
+    if any(o is not b and abs(o.bbox[0] - b.bbox[0]) < 2 and abs(o.bbox[2] - b.bbox[2]) > 6 and not mid(o) for o in peers):
         return "left"
     return "center"
 

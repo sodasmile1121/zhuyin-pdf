@@ -7,6 +7,7 @@ When a block still doesn't fit, the rest continues on an extra page that shows t
 Text that the extractor doesn't understand (rotated text, arcs, bordered tables...) is left untouched on the background.
 """
 import io
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, List
 
@@ -30,6 +31,7 @@ LIGHT_MIN = 175       # mean grey level (0-255) under the text at or above which
 CALM_MAX = 28         # standard deviation of the grey levels at or below which it counts as calm (no busy drawing)
 INK_HEIGHT = 1.3          # height of a written line (character and zhuyin with its tone marks), in font sizes
 TABLE_OBSTACLE_MAX = 0.4      # a bordered table bigger than this share of the page is taken for a frame, not a table to keep clear of
+MIN_SHRUNK_PT = 10.0      # a block shrunk to stay in place is never set smaller than this (14 pt x 60% was unreadable)
 SMALL_OVERFLOW_LINES = 3   # an overflow this small is pulled back by shrinking the block instead of adding a page
 
 
@@ -153,6 +155,35 @@ def _free_bands(page, W: float, H: float, x0: float = 0.0, x1: float = None, tab
     if y < H - EDGE:
         free.append((y, H - EDGE))
     return [(a, b) for a, b in free if b > a]
+
+
+def _drawn_frames(page, tables: list = ()) -> List[fitz.Rect]:
+    """Boxes drawn with lines on a PDF page (an illustration's placeholder, a dashed box around a caption): the text that runs
+    on keeps clear of them like of a picture, and text inside one stays inside it. Lines that touch are one box; a box needs
+    lines across and down, some size, and must not be a bordered table (those are handled as tables) or the page's frame."""
+    W, H = page.rect.width, page.rect.height
+    segs = []
+    for d in page.get_drawings():
+        r = fitz.Rect(d["rect"])
+        if d.get("color") is None or r.width > 0.95 * W or r.height > 0.95 * H:
+            continue                                     # fills only (a coloured background) or the page border
+        segs.append(r)
+    # (plain coordinates: a line is a rectangle with no height, which fitz counts as empty)
+    touch = lambda a, b: a[0] - 2 <= b[2] and b[0] - 2 <= a[2] and a[1] - 2 <= b[3] and b[1] - 2 <= a[3]
+    groups = []
+    for r in segs:
+        box = [r.x0, r.y0, r.x1, r.y1]
+        g0 = [box, r.width >= 8 and r.height < 3, r.height >= 8 and r.width < 3]
+        if r.width >= 8 and r.height >= 8:              # a rectangle drawn at once
+            g0[1] = g0[2] = True
+        for g in [g for g in groups if touch(g[0], box)]:
+            a = g0[0]
+            g0 = [[min(a[0], g[0][0]), min(a[1], g[0][1]), max(a[2], g[0][2]), max(a[3], g[0][3])], g0[1] or g[1], g0[2] or g[2]]
+            groups.remove(g)
+        groups.append(g0)
+    groups = [[fitz.Rect(g[0]), g[1], g[2]] for g in groups]
+    return [g[0] for g in groups if g[1] and g[2] and g[0].width >= 40 and g[0].height >= 15
+            and g[0].get_area() < 0.8 * W * H and not any(fitz.Rect(t).intersects(g[0]) for t in tables)]
 
 
 def _needs_backing(sample: fitz.Pixmap, rect: fitz.Rect) -> bool:
@@ -367,6 +398,10 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 pictures = [fitz.Rect(i["bbox"]) for i in page.get_image_info()
                             if (i["bbox"][2] - i["bbox"][0]) * (i["bbox"][3] - i["bbox"][1]) >= 0.02 * W * H]
             scan_pics = list(pictures) if scan is not None else None
+            drawn = _drawn_frames(page, tables_on[no]) if scan is None else []
+            if drawn:                                    # boxes drawn with lines: the flow keeps clear of them too
+                pictures += drawn
+                scan_pics = [fitz.Rect(i["bbox"]) for i in page.get_image_info()] + drawn
             if scan is not None and scan.picture_page:
                 # a picture book's page: like a PDF whose illustration is one big picture, the text is written on it (with
                 # the backing where needed) rather than keeping clear of every cloud and tree it contains
@@ -379,29 +414,55 @@ def render_keep_page(path: str, pages: str, painter, annotate: Callable[[str], L
                 size = opts.body_pt * ratio
                 if ratio > 1:
                     size = min(size, max(opts.body_pt, HEADING_MAX_PT))
-                blocks.append(_Block(t, _grow(t, texts, half, H, pictures, scan.frames if scan is not None else (), scan is not None), size))
+                blocks.append(_Block(t, _grow(t, texts, half, H, pictures, scan.frames if scan is not None else drawn, scan is not None), size))
 
             # 1. In place: blocks keep their spot until the first one that doesn't fit its region (after shrinking a little)
             per_out = [[]]                                   # per output page: boxes (x0, y_top, width, lines, size, align, full_width)
             rest = []                                        # text that continues in the flow, in reading order: (text, size, align)
             flow_top = None
             in_place = []                                    # (block, its box on the first output page)
-            for i, b in enumerate(blocks):
-                chunks = _chunks(ts, opts, b.tb.text, b.size, b.region, b.region.y1 < H - EDGE - 0.5)
+            def chunks_at(b, size):
+                return _chunks(ts, opts, b.tb.text, size, b.region, b.region.y1 < H - EDGE - 0.5)
+
+            def fit_factor(b):
+                """How much the block must shrink to stay in place: 1 when it fits, None when it can't."""
+                chunks = chunks_at(b, b.size)
+                if len(chunks) == 1:
+                    return 1.0
                 # only a few lines too many (even when not one line fits above the text below): shrink a little (down to 75%)
-                if len(chunks) > 1 and sum(len(c) for c in chunks[1:]) <= SMALL_OVERFLOW_LINES:
+                if sum(len(c) for c in chunks[1:]) <= SMALL_OVERFLOW_LINES:
                     # (a scanned worksheet is set tight around its own small print: there it may shrink to 60%)
                     for f in (0.95, 0.9, 0.85, 0.8, 0.75) + ((0.7, 0.65, 0.6) if scan is not None else ()):
-                        smaller = _chunks(ts, opts, b.tb.text, b.size * f, b.region, b.region.y1 < H - EDGE - 0.5)
-                        if len(smaller) == 1:
-                            b.size, chunks = b.size * f, smaller
-                            break
+                        if b.size * f < MIN_SHRUNK_PT and b.size >= 0.95 * opts.body_pt:   # body text never smaller than this:
+                            break                                                           # it runs on instead (small print may)
+                        if len(chunks_at(b, b.size * f)) == 1:
+                            return f
+                return None
+            # when most blocks of one size had to shrink, by different amounts (the items of a tightly set list), they all
+            # take the smallest of those sizes, so they don't come out at 14.4, 15.3 and 16.2 pt next to each other (one
+            # tight block among roomy ones shrinks alone, as before)
+            factors = [fit_factor(b) for b in blocks]
+            least, count, shrunk = {}, Counter(), Counter()
+            for b, f in zip(blocks, factors):
+                count[round(b.size, 1)] += 1
+                if f is not None and f < 1:
+                    least[round(b.size, 1)] = min(f, least.get(round(b.size, 1), 1.0))
+                    shrunk[round(b.size, 1)] += 1
+            least = {k: v for k, v in least.items() if shrunk[k] >= 2 and shrunk[k] >= 0.5 * count[k]}
+            for i, b in enumerate(blocks):
+                f, g = factors[i], least.get(round(b.size, 1))
+                if f is not None and g is not None and g < f and len(chunks_at(b, b.size * g)) == 1:
+                    f = g
+                if f is not None and f < 1:
+                    b.size *= f
+                chunks = chunks_at(b, b.size)
                 per_out[0].append((b.region.x0, b.region.y0, b.region.width, chunks[0], b.size, b.tb.align, False))
                 in_place.append((b, per_out[0][-1]))
                 if len(chunks) > 1:
                     left_over = "".join(_line_text(ln) for ch in chunks[1:] for ln, _ in ch)
                     rest = [(left_over, b.size, "left")] + [(o.tb.text, o.size, o.tb.align) for o in blocks[i + 1:]]
-                    flow_top = b.region.y0 + sum(h for _, h in chunks[0]) + 2 * PAD + GAP
+                    # (its own lines run on at their line pitch: no paragraph gap inside the paragraph)
+                    flow_top = b.region.y0 + sum(h for _, h in chunks[0])
                     flow_x = b.region.x0
                     break
 
