@@ -13,10 +13,32 @@ from typing import List
 BEFORE_MEASURE_GE = set("零〇一二兩三四五六七八九十百千萬幾半每整這那哪")
 
 
+SPACES = " \u3000\t"
+BLANK_MARKS = set("_＿")
+
+
+def _after_number(page: str, i: int) -> bool:
+    """Is the character before position i (spaces skipped) a numeral, or a blank where a number is written
+    (「有（　　）個」, 「＿＿個」)? Worksheets put a space between a digit and its measure word (「3 個」)."""
+    j = i - 1
+    while j >= 0 and page[j] in SPACES:
+        j -= 1
+    if j < 0:
+        return False
+    prev = page[j]
+    if prev in BEFORE_MEASURE_GE or prev.isdigit() or prev in BLANK_MARKS:
+        return True
+    if prev in ")）":                                   # a pair of brackets with nothing but spaces between: a blank
+        k = j - 1
+        while k >= 0 and j - k <= 12 and page[k] in SPACES:
+            k -= 1
+        return k >= 0 and page[k] in "(（"
+    return False
+
+
 def apply_measure_ge(page: str, chars_zy: List[str]) -> None:
     for i, c in enumerate(page):
         if c != "個" or i == 0 or not chars_zy[i].startswith("ㄍㄜ"):
             continue
-        prev = page[i - 1]
-        if prev in BEFORE_MEASURE_GE or prev.isdigit():
+        if _after_number(page, i):
             chars_zy[i] = "ㄍㄜ˙"

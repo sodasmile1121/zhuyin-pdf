@@ -68,7 +68,13 @@ def apply_fixed_readings(page: str, chars_zy: List[str]) -> None:
 
 
 def apply_taiwan_readings(page: str, chars_zy: List[str]) -> None:
-    """chars_zy has the same length as page ('' for non-Chinese characters); applies the Taiwan readings table in place."""
+    """chars_zy has the same length as page ('' for non-Chinese characters); applies the Taiwan readings table in place.
+    First the characters with one reading only (a neutral tone already there stays), then the word rules."""
+    single = TAIWAN_RULES.get("single_chars", {})
+    for i, c in enumerate(page):
+        zy = single.get(c)
+        if zy and chars_zy[i] and "˙" not in chars_zy[i]:
+            chars_zy[i] = zy
     for rule in TAIWAN_RULES.get("word_rules", []):
         only_when = rule.get("only_when")
         for s, _, _ in _word_spans(page, [rule["word"]]):

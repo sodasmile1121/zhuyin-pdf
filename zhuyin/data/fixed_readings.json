@@ -123,6 +123,111 @@
         null
       ],
       "_source": "author's report 2026-12-25 (倒 readings), checked against the MOE concise dictionary"
+    },
+    {
+      "word": "玉子燒",
+      "zy": [
+        null,
+        "ㄗˇ",
+        null
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "蘇打",
+      "zy": [
+        null,
+        "ㄉㄚˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "蛤蜊",
+      "zy": [
+        "ㄍㄜˊ",
+        "ㄌㄧˊ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "脫落",
+      "zy": [
+        null,
+        "ㄌㄨㄛˋ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "分別",
+      "zy": [
+        "ㄈㄣ",
+        null
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "著數",
+      "zy": [
+        "ㄓㄜ˙",
+        null
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw); 「指著數字」: pypinyin took 著數 for the word 着数 (zhāoshù)"
+    },
+    {
+      "word": "電子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "原子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "分子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "粒子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "質子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "中子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
+    },
+    {
+      "word": "因子",
+      "zy": [
+        null,
+        "ㄗˇ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 電子 ㄉㄧㄢˋ ㄗˇ; pypinyin reads the science words in -子 with a neutral tone"
     }
   ]
 }

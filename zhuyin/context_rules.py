@@ -25,7 +25,7 @@ def apply_huan(page: str, chars_zy: List[str]) -> None:
 
 
 # after these a "長" is the adjective "long"; excluded when 長 is followed by a growth word (好好長大, 很長大 is not meant)
-BEFORE_LONG = set("很好太真最更特")
+BEFORE_LONG = set("很好太真最更特較")                 # (較: 比較長, 較長的那條)
 GROWTH_NEXT = set("大高出成胖壯得起滿進")
 
 
@@ -39,6 +39,8 @@ def apply_chang(page: str, chars_zy: List[str]) -> None:
         if prev in BEFORE_LONG and nxt not in GROWTH_NEXT:
             chars_zy[i] = "ㄔㄤˊ"
         elif prev == "又" and nxt == "又":
+            chars_zy[i] = "ㄔㄤˊ"
+        elif prev == "多" and (nxt == "" or nxt in "？?，。！的呢"):   # 有多長？ 多長的繩子 (多長了一歲 stays)
             chars_zy[i] = "ㄔㄤˊ"
 
 

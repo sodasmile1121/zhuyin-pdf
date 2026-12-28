@@ -56,7 +56,7 @@ def apply_de_particle(page: str, chars_zy: List[str]) -> None:
 FIXED_DE_WORDS = ("得到", "得了", "得意", "覺得", "記得", "值得", "曉得", "懂得", "捨得", "顯得", "免得")
 DE_VERB_CHARS = set("吃喝玩睡跑走跳飛爬坐站躺看聽說講唱讀寫畫做買賣拿放搬提抱推拉扛背帶用穿戴洗擦掃煮燒切剪拍打敲踢丟扔接找"
                     "等住活賺花存借送寄交問答想念學教練考算數跟追趕游划騎開關進出回去來哭笑叫喊罵吵鬧忙病疼餓渴累蓋裝收修拆"
-                    "挖種澆摘撿掉擠擋遮藏躲追逃游流"
+                    "挖種澆摘撿掉擠擋遮藏躲追逃游流扭抓摸聞猜夠"
                     "變調換改轉增減升降漲彈響演表現過搭按壓折疊碰撞摔倒醒敲擊射投挑抬抹刷染塗貼縫編舞爬登炸煮燙烤炒煎蒸")
 DE_ADJ_CHARS = set("高矮胖瘦快慢大小長短多少好壞美醜新舊冷熱乾亮暗遠近早晚輕重深淺粗細厚薄寬窄強弱笨穩準低濃淡鬆緊紅綠黃藍白黑甜酸苦辣鹹香臭彎滿空濕齊")
 DE_ADJ_WORDS = {w for w in DE_ADV_ADJ if len(w) == 2}
@@ -80,10 +80,14 @@ def apply_de_complement(page: str, chars_zy: List[str]) -> None:
         # Exception: in "verb + 得 + 了", 得了 is a potential complement, so the fixed-word check only blocks cases not preceded by a verb
         prev, nxt = page[i - 1], page[i + 1]
         prev2 = page[i - 2:i]
-        if _is_fixed_de(page, i) and not (nxt == "了" and prev in DE_VERB_CHARS):
+        if _is_fixed_de(page, i) and not (nxt in "了到" and prev in DE_VERB_CHARS):
             continue
-        # Rule 2: potential complement (and the 了 of "V得了" is ㄌㄧㄠˇ: 吃得了)
-        if prev in DE_VERB_CHARS and nxt in DE_POSSIBLE_NEXT:
+        # 多得 / 少得 + a number: 得 is "to get" (比他多得 3 分)
+        rest = page[i + 1:i + 4].lstrip(" \u3000")
+        if prev in "多少" and rest[:1].isdigit():
+            continue
+        # Rule 2: potential complement (and the 了 of "V得了" is ㄌㄧㄠˇ: 吃得了; 扭得到, 拿得到)
+        if prev in DE_VERB_CHARS and (nxt in DE_POSSIBLE_NEXT or nxt == "到"):
             chars_zy[i] = "ㄉㄜ˙"
             if nxt == "了" and chars_zy[i + 1] == "ㄌㄜ˙":
                 chars_zy[i + 1] = "ㄌㄧㄠˇ"

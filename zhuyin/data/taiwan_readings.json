@@ -150,6 +150,318 @@
       "index": 0,
       "zy": "ㄐㄧˊ",
       "_source": "approved by the author 2026-12-25 (seen in a test PDF: 不寂寞); MOE concise edition: 寂 ㄐㄧˊ (寂寞, 寂靜)"
+    },
+    {
+      "word": "垃圾",
+      "index": 0,
+      "zy": "ㄌㄜˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "垃圾",
+      "index": 1,
+      "zy": "ㄙㄜˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "長針",
+      "index": 0,
+      "zy": "ㄔㄤˊ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "短針",
+      "index": 1,
+      "zy": "ㄓㄣ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "認識",
+      "index": 1,
+      "zy": "ㄕ˙",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "相差",
+      "index": 1,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "還差",
+      "index": 1,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "只差",
+      "index": 1,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "差幾",
+      "index": 0,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "差多少",
+      "index": 0,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "考卷",
+      "index": 1,
+      "zy": "ㄐㄩㄢˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "試卷",
+      "index": 1,
+      "zy": "ㄐㄩㄢˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "卷",
+      "index": 0,
+      "zy": "ㄐㄩㄢˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw); in Traditional text rolling is 捲, so 卷 is the test paper / volume ㄐㄩㄢˋ",
+      "only_when": [
+        "ㄐㄩㄢˇ"
+      ]
+    },
+    {
+      "word": "壓軸",
+      "index": 1,
+      "zy": "ㄓㄡˊ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "照片",
+      "index": 1,
+      "zy": "ㄆㄧㄢˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "相片",
+      "index": 1,
+      "zy": "ㄆㄧㄢˋ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "叔叔",
+      "index": 0,
+      "zy": "ㄕㄨˊ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw)"
+    },
+    {
+      "word": "期",
+      "index": 0,
+      "zy": "ㄑㄧˊ",
+      "only_when": [
+        "ㄑㄧ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 期 ㄑㄧˊ first (星期, 期末, 期待)"
+    },
+    {
+      "word": "質",
+      "index": 0,
+      "zy": "ㄓˊ",
+      "only_when": [
+        "ㄓˋ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 質 ㄓˊ (性質, 品質, 質量); 人質 keeps ㄓˋ (next rule)"
+    },
+    {
+      "word": "人質",
+      "index": 1,
+      "zy": "ㄓˋ",
+      "_source": "MOE revised dictionary: 人質 ㄖㄣˊ ㄓˋ"
+    },
+    {
+      "word": "似的",
+      "index": 0,
+      "zy": "ㄕˋ",
+      "_source": "06 sentence 38; MOE revised dictionary: 似的 ㄕˋ ˙ㄉㄜ (似 is otherwise ㄙˋ)"
+    },
+    {
+      "word": "識",
+      "index": 0,
+      "zy": "ㄕˋ",
+      "only_when": [
+        "ㄕˊ"
+      ],
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 識 is ㄕˋ in Taiwan (辨識, 知識, 常識); ㄕˊ is the mainland reading"
+    },
+    {
+      "word": "差額",
+      "index": 0,
+      "zy": "ㄔㄚ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): 差額 ㄔㄚ ㄜˊ"
+    },
+    {
+      "word": "海苔卷",
+      "index": 2,
+      "zy": "ㄐㄩㄢˇ",
+      "_source": "數學考卷 set (user-supplied, 2026-12-28) compared with its zhuyin editions; MOE revised dictionary (moedict.tw): a rolled food keeps ㄐㄩㄢˇ"
+    },
+    {
+      "word": "蛋卷",
+      "index": 1,
+      "zy": "ㄐㄩㄢˇ",
+      "_source": "same as 海苔卷"
+    },
+    {
+      "word": "春卷",
+      "index": 1,
+      "zy": "ㄐㄩㄢˇ",
+      "_source": "same as 海苔卷"
+    },
+    {
+      "word": "花卷",
+      "index": 1,
+      "zy": "ㄐㄩㄢˇ",
+      "_source": "same as 海苔卷"
     }
-  ]
+  ],
+  "_single_chars_note": "single_chars: characters the MOE 《國語一字多音審訂表》 gives one reading only, where pypinyin gives the mainland one (誰 ㄕㄟˊ, 驟 ㄗㄡˋ, 息 ㄒㄧˊ, 質 ㄓˊ ...). Applied to every occurrence unless the reading there is already a neutral tone (a rule decided it, 罐頭); word rules and the later rules still apply after it. Source: the 審訂表 readings as collected by the bpmfvs project (phonetic/phonic_table_Z.txt, source A), each confirmed against the MOE revised dictionary's first reading (moedict.tw, 2026-12-28); found comparing the 數學考卷 set (user-supplied) with its zhuyin editions. Kept only where our reading is not among the dictionary's readings at all (a mainland reading), plus 誰 ㄕㄟˊ, 酪 ㄌㄨㄛˋ, 柏 ㄅㄛˊ found wrong in the 數學考卷 set; a character whose dictionary entry also lists our reading may use it in some word (似的 ㄕˋ), so it is left alone. 26 candidates whose dictionary entry differs from the 審訂表 were left out too.",
+  "single_chars": {
+    "企": "ㄑㄧˋ",
+    "似": "ㄙˋ",
+    "佝": "ㄎㄡˋ",
+    "佣": "ㄩㄥˋ",
+    "俾": "ㄅㄧˋ",
+    "倏": "ㄕㄨˋ",
+    "偽": "ㄨㄟˋ",
+    "儿": "ㄖㄣˊ",
+    "凵": "ㄎㄢˇ",
+    "划": "ㄏㄨㄚˊ",
+    "剽": "ㄆㄧㄠˋ",
+    "危": "ㄨㄟˊ",
+    "吔": "˙ㄧㄝ",
+    "呷": "ㄒㄧㄚˊ",
+    "咄": "ㄉㄨㄛˋ",
+    "啁": "ㄓㄡ",
+    "啜": "ㄔㄨㄛˋ",
+    "喱": "ㄌㄧˇ",
+    "喲": "ㄧㄠ",
+    "嗯": "˙ㄣ",
+    "噁": "ㄜˇ",
+    "噢": "ㄩˇ",
+    "噸": "ㄉㄨㄣˋ",
+    "囀": "ㄓㄨㄢˇ",
+    "垃": "ㄌㄜˋ",
+    "壑": "ㄏㄨㄛˋ",
+    "妮": "ㄋㄧˊ",
+    "尢": "ㄨㄤ",
+    "崁": "ㄎㄢˇ",
+    "崖": "ㄧㄞˊ",
+    "巍": "ㄨㄟˊ",
+    "幀": "ㄓㄥˋ",
+    "干": "ㄍㄢ",
+    "广": "ㄧㄢˇ",
+    "彆": "ㄅㄧㄝˋ",
+    "息": "ㄒㄧˊ",
+    "悄": "ㄑㄧㄠˇ",
+    "惋": "ㄨㄢˋ",
+    "惜": "ㄒㄧˊ",
+    "戕": "ㄑㄧㄤˊ",
+    "拈": "ㄋㄧㄢˊ",
+    "拎": "ㄌㄧㄥ",
+    "拙": "ㄓㄨㄛˊ",
+    "挲": "ㄙㄨㄛ",
+    "捱": "ㄞˊ",
+    "掬": "ㄐㄩˊ",
+    "揣": "ㄔㄨㄞˇ",
+    "摑": "ㄍㄨㄛˊ",
+    "摒": "ㄅㄧㄥˋ",
+    "播": "ㄅㄛˋ",
+    "擊": "ㄐㄧˊ",
+    "擘": "ㄅㄛˋ",
+    "擲": "ㄓˊ",
+    "斂": "ㄌㄧㄢˋ",
+    "斗": "ㄉㄡˇ",
+    "昔": "ㄒㄧˊ",
+    "暍": "ㄏㄜˋ",
+    "曙": "ㄕㄨˋ",
+    "朮": "ㄓㄨˊ",
+    "柏": "ㄅㄛˊ",
+    "梲": "ㄓㄨㄛˊ",
+    "椰": "ㄧㄝˊ",
+    "樸": "ㄆㄨˊ",
+    "櫛": "ㄐㄧㄝˊ",
+    "汐": "ㄒㄧˋ",
+    "沓": "ㄊㄚˋ",
+    "泊": "ㄅㄛˊ",
+    "浹": "ㄐㄧㄚˊ",
+    "淆": "ㄧㄠˊ",
+    "淑": "ㄕㄨˊ",
+    "煦": "ㄒㄩˇ",
+    "熄": "ㄒㄧˊ",
+    "琊": "ㄧㄝˊ",
+    "琍": "ㄌㄧˋ",
+    "琢": "ㄓㄨㄛˊ",
+    "琿": "ㄏㄨㄣˊ",
+    "甸": "ㄉㄧㄢˋ",
+    "甽": "ㄑㄩㄢˇ",
+    "疒": "ㄔㄨㄤˊ",
+    "癥": "ㄓㄥ",
+    "盡": "ㄐㄧㄣˋ",
+    "眶": "ㄎㄨㄤ",
+    "睥": "ㄅㄧˋ",
+    "砝": "ㄈㄚˇ",
+    "突": "ㄊㄨˊ",
+    "筊": "ㄐㄧㄠˇ",
+    "築": "ㄓㄨˊ",
+    "紊": "ㄨㄣˋ",
+    "綜": "ㄗㄨㄥˋ",
+    "緝": "ㄑㄧˋ",
+    "縛": "ㄈㄨˊ",
+    "縳": "ㄓㄨㄢˋ",
+    "縴": "ㄑㄧㄢˋ",
+    "縹": "ㄆㄧㄠˇ",
+    "纍": "ㄌㄟˊ",
+    "翕": "ㄒㄧˋ",
+    "肋": "ㄌㄜˋ",
+    "茍": "ㄐㄧˊ",
+    "茸": "ㄖㄨㄥˊ",
+    "菌": "ㄐㄩㄣˋ",
+    "菽": "ㄕㄨˊ",
+    "蔭": "ㄧㄣˋ",
+    "薇": "ㄨㄟˊ",
+    "藩": "ㄈㄢˊ",
+    "蜇": "ㄓㄜˊ",
+    "蝸": "ㄍㄨㄚ",
+    "蟯": "ㄖㄠˊ",
+    "褐": "ㄏㄜˊ",
+    "訌": "ㄏㄨㄥˊ",
+    "詰": "ㄐㄧㄝˊ",
+    "誰": "ㄕㄟˊ",
+    "諍": "ㄓㄥ",
+    "諷": "ㄈㄥˋ",
+    "譁": "ㄏㄨㄚˊ",
+    "貯": "ㄓㄨˇ",
+    "跌": "ㄉㄧㄝˊ",
+    "踮": "ㄉㄧㄢˋ",
+    "踱": "ㄉㄨㄛˋ",
+    "蹈": "ㄉㄠˋ",
+    "蹊": "ㄒㄧ",
+    "蹍": "ㄓㄢˇ",
+    "蹓": "ㄌㄧㄡˋ",
+    "蹬": "ㄉㄥˋ",
+    "蹼": "ㄆㄨˊ",
+    "邳": "ㄆㄟˊ",
+    "酪": "ㄌㄨㄛˋ",
+    "釃": "ㄙ",
+    "隶": "ㄉㄞˋ",
+    "鞠": "ㄐㄩˊ",
+    "頊": "ㄒㄩˋ",
+    "驃": "ㄆㄧㄠˋ",
+    "驟": "ㄗㄡˋ",
+    "鬨": "ㄏㄨㄥˋ",
+    "鯈": "ㄔㄡˊ",
+    "麴": "ㄑㄩˊ"
+  }
 }
