@@ -67,16 +67,25 @@ def _scan_groups(scan) -> tuple:
     return list(paras.values()), paper_of
 
 
+def _pitch(ln: list, k: int) -> float:
+    """The room a character has on its line: the distance from its centre to the next character's (to the previous one's
+    for the last character). Centres, not edges: a scan's boxes hug the strokes, so a narrow 子 has a narrow box."""
+    cx = lambda i: (ln[i][1].x0 + ln[i][1].x1) / 2
+    if k + 1 < len(ln):
+        return cx(k + 1) - cx(k)
+    if k > 0:
+        return cx(k) - cx(k - 1)
+    return ln[k][2]
+
+
 def _scale(lines: List[list], cell_ratio: float) -> float:
     """The share of its size every character of the paragraph keeps: the tightest character decides, so the paragraph
-    stays one size. A character's room is from its own left edge to the next character's."""
+    stays one size."""
     best = 1.0
     for ln in lines:
         for k, (c, r, size, _base) in enumerate(ln):
-            if not HAN.match(c):
-                continue
-            room = (ln[k + 1][1].x0 if k + 1 < len(ln) else r.x1 + 0.15 * size) - r.x0
-            best = min(best, room / (cell_ratio * size))
+            if HAN.match(c):
+                best = min(best, _pitch(ln, k) / (cell_ratio * size))
     return max(MIN_SCALE, min(1.0, best))
 
 
@@ -147,10 +156,12 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             for (c, r, size, base), new, zy in jobs:
                 centre = base - EM_CENTRE * size            # the character's centre stays where it was
                 y = H - (centre + EM_CENTRE * new)          # reportlab: y grows upwards
+                # the character and its zhuyin together sit where the character sat: centred on its old centre
+                x = (r.x0 + r.x1) / 2 - ratio * new / 2
                 cv.setFont(REGULAR, new)
                 cv.setFillColor(colors.black)
-                cv.drawString(r.x0, y, c)
-                painter.draw(cv, r.x0, y, new, zy)
+                cv.drawString(x, y, c)
+                painter.draw(cv, x, y, new, zy)
             cv.showPage()
             cv.save()
             overlay = fitz.open("pdf", buf.getvalue())
