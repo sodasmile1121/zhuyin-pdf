@@ -24,9 +24,9 @@ HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 ZY = re.compile(r"[ㄅ-ㄩ]")
 EM_CENTRE = 0.38      # the centre of a character's box above its baseline, in font sizes (Noto; most CJK fonts are close)
 MIN_SCALE = 0.45      # a character is never made smaller than this share of its size
-MIN_ZY_PT = 2.5       # the zhuyin is brought up to this where it would be smaller (at 2 pt it couldn't be read), but the
-CHAR_KEEP = 0.9       # character gives up at most a tenth of its size for it: the character comes first, the zhuyin helps
-                      # (author's choice 2026-12-28, after a 3.5 pt floor shrank the characters of a test to 5 pt)
+MIN_ZY_PT = 2.5       # the zhuyin is brought up towards this only with room the character leaves free: the character
+CHAR_KEEP = 1.0       # keeps its whole size (author's choice 2026-12-28: the character comes first, the zhuyin helps;
+                      # a 3.5 pt floor shrank a test's characters to 5 pt, and even 90% looked smaller than before)
 ZY_COLUMN = 1.75      # the width of a zhuyin column (with its tone) in zhuyin sizes
 # drawn again at the same scale as the characters (so a line keeps one proportion), except the marks of a blank to fill in:
 # made smaller they would no longer join into a line, nor sit where the answer goes
