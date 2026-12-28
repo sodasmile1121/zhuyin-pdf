@@ -56,7 +56,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-bar .pv-total { font-size: .82rem; }
 /* settings: the layout buttons, then the numbers (name above each box) and the reset button */
 .a-settings .modes { gap: 8px; }
-.a-settings .modes .mode > span { padding: 6px; font-size: .88rem; border-radius: 8px; }
+.a-settings .modes .mode > span { padding: 4px 6px; font-size: .88rem; border-radius: 8px; align-content: center; gap: 0; }
 .a-nums { display: grid; gap: 6px; }
 .a-nums .opt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .a-nums .opt { display: grid; gap: 4px; min-width: 0; }
@@ -92,7 +92,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
   .a-preview .pv-img { flex: 1 1 0; height: 0; min-height: 0; width: 100%; object-fit: contain; background: none; box-shadow: none; }
   .a-preview .pv-note { flex: none; }
   .a-settings { flex: none; gap: 16px; }
-  .a-settings .modes { height: 46px; }
+  .a-settings .modes { height: 56px; }
   .a-nums { height: 68px; align-content: end; }
   .a-nums .opt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
   .a-nums .opt-in { height: 46px; }                                  /* name 18 + gap 4 + box 46 = the 68 px of the convert button */
@@ -144,6 +144,8 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .mode input { position: absolute; opacity: 0; width: 0; height: 0; }
 .mode > span { display: grid; place-items: center; height: 100%; padding: 10px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; transition: .15s; }
 .mode b { color: var(--green-dark); }
+/* what each layout suits, under its name (2026-12-28: the names alone didn't tell 保留原頁 and 字旁注音 apart) */
+.mode-sub { display: block; margin-top: 2px; font-size: .7rem; font-weight: 400; line-height: 1.25; color: var(--muted); text-align: center; }
 .mode input:checked + span { border-color: var(--green); background: var(--green-soft); box-shadow: inset 0 0 0 1px var(--green); }
 .mode input:focus-visible + span { outline: 3px solid rgba(62, 107, 85, .35); outline-offset: 2px; }
 .opts { border: 1px solid var(--line); border-radius: 12px; background: #fff; }
@@ -174,8 +176,6 @@ body.zoomed { overflow: hidden; }
 .pv-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--green-dark); font-size: .95rem; background: rgba(255, 255, 255, .55); border-radius: 8px; }
 .pv-wait[hidden] { display: none; }
 .pv-wait .spinner { width: 34px; height: 34px; border-width: 4px; }
-.mode-hint { margin: 6px 0 0; font-size: .8rem; color: var(--muted); text-align: center; }     /* right above the layout buttons */
-.a-preview.scan .mode-hint, .a-preview.idle .mode-hint { visibility: hidden; }
 .pv-nav { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 10px; }
 .pv-btn { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; border: 1px solid var(--green); border-radius: 10px; background: #fff; color: var(--green-dark); cursor: pointer; }
 .pv-btn:disabled { opacity: .4; cursor: default; }
@@ -216,15 +216,6 @@ input[type=text].bad { border-color: var(--red); }
           background: var(--ink); color: #fff; font-size: .88rem; line-height: 1.4; text-align: center; opacity: 0; visibility: hidden; transition: opacity .15s; pointer-events: none; z-index: 5; }
 .go-why::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
 .go-why:empty { display: none; }
-/* what each layout suits, on hover (or keyboard focus) over its button; the outer ones open towards the page */
-.mode-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; white-space: nowrap; padding: 6px 12px; border-radius: 8px;
-            background: var(--ink); color: #fff; font-size: .85rem; font-weight: 400; line-height: 1.45; text-align: left; opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; z-index: 6; }
-.mode-tip::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
-.mode:first-of-type .mode-tip { left: 0; transform: none; }
-.mode:first-of-type .mode-tip::after { left: 28px; }
-.mode:last-of-type .mode-tip { left: auto; right: 0; transform: none; }
-.mode:last-of-type .mode-tip::after { left: auto; right: 22px; }
-.mode:hover .mode-tip, .mode:focus-within .mode-tip { opacity: 1; visibility: visible; }
 .go-wrap:hover .go-why, .go-wrap.tell .go-why { opacity: 1; visibility: visible; }
 
 /* Status, errors, results */
@@ -331,6 +322,7 @@ body.page { background-image: linear-gradient(var(--grid) 1px, transparent 1px),
 .contact-form .btn { width: auto; justify-self: start; min-width: 160px; }
 
 @media (max-width: 520px) {
+  .modes { grid-template-columns: repeat(2, 1fr); }      /* four buttons with a line each: two a row on a phone */
   body { font-size: 15px; }
   .opt small { display: none; }
   .modes { gap: 8px; }
