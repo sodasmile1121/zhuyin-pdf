@@ -16,6 +16,7 @@ from reportlab.pdfgen import canvas
 from zhuyin.document_extractor import ScannedPdfError
 from zhuyin.overlay_layout import _cover, _looks_blank
 from zhuyin.page_selection import parse_page_selection
+from zhuyin.pdf_service import page_text
 from zhuyin.zhuyin_painter import MEDIUM, REGULAR, register_fonts
 
 import re
@@ -60,7 +61,7 @@ STYLE: Dict[int, tuple] = {}   # id of a character's tuple -> (its colour 0-1 RG
 def _pdf_groups(page) -> List[List[list]]:
     """Paragraphs of the page's horizontal text: [[line, ...], ...], a line being [(char, rect, size, baseline y), ...]."""
     groups = []
-    for b in page.get_text("rawdict")["blocks"]:
+    for b in page_text(page, "rawdict")["blocks"]:
         if b.get("type") != 0:
             continue
         lines = []

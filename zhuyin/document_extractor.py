@@ -19,7 +19,7 @@ from typing import List, Optional, Sequence
 import fitz
 
 from zhuyin.page_selection import parse_page_selection
-from zhuyin.pdf_service import clean_text
+from zhuyin.pdf_service import clean_text, page_text
 
 
 class ScannedPdfError(ValueError):
@@ -81,7 +81,7 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
     """data: the page's text in the structure of page.get_text("dict") when it doesn't come from the PDF (a scanned page)."""
     blocks = []
     kept_lines = []   # (normalised text, bbox): lines already kept, used to filter duplicate drawing
-    for b in (data or page.get_text("dict"))["blocks"]:
+    for b in (data or page_text(page))["blocks"]:
         if b.get("type") != 0:
             continue
         # First filter isolated digits at the page edges (page numbers, prices, barcodes) line by line, then build the paragraph text
@@ -455,7 +455,7 @@ def _render_regions(path: str, page_no: int, regions: List[fitz.Rect], keep: Lis
         return []
     with fitz.open(path) as copy:
         cp = copy[page_no]
-        for tb in cp.get_text("dict")["blocks"]:
+        for tb in page_text(cp)["blocks"]:
             if tb.get("type") != 0:
                 continue
             rect = fitz.Rect(tb["bbox"])

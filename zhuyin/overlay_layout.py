@@ -17,7 +17,7 @@ from reportlab.pdfgen import canvas
 
 from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_table_cells, _merge_char_blocks, _ordered_paragraphs,
                                        _text_blocks)
-from zhuyin.pdf_service import clean_text
+from zhuyin.pdf_service import clean_text, page_text
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -208,7 +208,7 @@ def _cell_texts(page, grid: list, scan=None) -> list:
     src: where the text stood (its position in the cell is kept); rects: what to cover; paper: the colour around it (scans)."""
     if scan is None:
         lines = []
-        for b in page.get_text("dict")["blocks"]:
+        for b in page_text(page)["blocks"]:
             for l in b.get("lines", []):
                 if abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0:
                     continue                                     # rotated text stays as it is

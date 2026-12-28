@@ -5,6 +5,42 @@ import fitz
 from typing import List
 
 
+def _stacked(raw: dict) -> bool:
+    """Characters piled up on one spot with no width (three or more in a row): what a PDF exported from Word gives when
+    MuPDF takes the text of an /ActualText tag for a run of glyphs drawn one by one."""
+    for b in raw["blocks"]:
+        for l in b.get("lines", []):
+            cs = [c for s in l["spans"] for c in s["chars"] if not c["c"].isspace()]
+            run = 0
+            for a, c in zip(cs, cs[1:]):
+                if c["bbox"][2] - c["bbox"][0] < 0.01 and abs(c["origin"][0] - a["origin"][0]) < 0.01:
+                    run += 1
+                    if run >= 2:
+                        return True
+                else:
+                    run = 0
+    return False
+
+
+def _odd(raw: dict) -> int:
+    """Characters that can't be read: private-use codes and the replacement character."""
+    return sum(1 for b in raw["blocks"] for l in b.get("lines", []) for s in l["spans"] for c in s["chars"]
+               if c["c"] == "\ufffd" or "\ue000" <= c["c"] <= "\uf8ff")
+
+
+def page_text(page, kind: str = "dict") -> dict:
+    """page.get_text("dict" or "rawdict"), except on a page where the /ActualText tags pile characters up on one spot
+    (2026-12-28: a Word export left half of some lines without zhuyin): there the glyphs are read one by one instead,
+    when that gives no more unreadable characters (the tags are also how some PDFs give the right characters)."""
+    flags = fitz.TEXTFLAGS_RAWDICT if kind == "rawdict" else fitz.TEXTFLAGS_DICT
+    raw = page.get_text("rawdict")
+    if _stacked(raw):
+        alt = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT | fitz.TEXT_IGNORE_ACTUALTEXT)
+        if not _stacked(alt) and _odd(alt) <= _odd(raw):
+            return alt if kind == "rawdict" else page.get_text(kind, flags=flags | fitz.TEXT_IGNORE_ACTUALTEXT)
+    return raw if kind == "rawdict" else page.get_text(kind, flags=flags)
+
+
 def extract_text_from_pdf(file_path: str) -> List[str]:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Cannot find the file: {file_path}")
