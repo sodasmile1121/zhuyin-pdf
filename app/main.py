@@ -274,7 +274,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return fail("invalid_options", str(e), 422)
         mode = mode or "keep"
         if mode not in MODES:
-            return fail("invalid_options", "版面只能選「保留原頁」、「圖上文下」或「純文字」", 422)
+            return fail("invalid_options", "版面只能選「原頁大字」、「字旁注音」、「圖上文下」或「純文字」", 422)
         fields["mode"] = mode
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > cfg.max_file_bytes:
@@ -444,7 +444,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             return _error("invalid_options", str(e), 422)
         mode = mode or "keep"
         if mode not in MODES:
-            return _error("invalid_options", "版面只能選「保留原頁」、「圖上文下」或「純文字」", 422)
+            return _error("invalid_options", "版面只能選「原頁大字」、「字旁注音」、「圖上文下」或「純文字」", 422)
         cached = None
         if page:
             cached = page_cache.get(page) if re.fullmatch(r"[0-9a-f]{64}", page) else None

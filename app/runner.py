@@ -16,7 +16,7 @@ from zhuyin.pipeline import convert_pdf
 RESTRICTED_MESSAGE = "這份 PDF 的出版者設定了禁止修改或複製，所以沒辦法加注音"
 SCAN_ERRORS = {
     # what a file whose text would have come from scanned pages ends with, when no text was found to write back
-    "scan_needs_keep": ("掃描檔目前只能用「保留原頁」或「純文字」加注音，請換一種版面再試", 422),
+    "scan_needs_keep": ("掃描檔目前只能用「原頁大字」、「字旁注音」或「純文字」加注音，請換一種版面再試", 422),
     "ocr_quota": ("這個月的掃描檔辨識額度已經用完了，下個月 1 號會恢復；有文字的 PDF 還是可以轉換", 429),
     "ocr_failed": ("掃描檔的文字辨識暫時失敗了，請稍後再試", 503),
     "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上或已經有注音，目前沒辦法加注音", 422),
