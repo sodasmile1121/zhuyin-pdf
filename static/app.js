@@ -663,4 +663,25 @@ fb.form.addEventListener("submit", fbSubmit);
 document.querySelectorAll('input[name="fb-kind"]').forEach((r) => r.addEventListener("change", fbSyncKind));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !fb.panel.hidden) fbClose(); });
 
+/* The preview enlarged: a click on it (or Enter) opens it over the page; a click anywhere, × or Esc closes it */
+function zoomOpen() {
+  const img = $("pv-img");
+  if (img.hidden || !img.src) return;
+  $("zoom-img").src = img.src;
+  $("zoom").hidden = false;
+  document.body.classList.add("zoomed");
+  $("zoom").scrollTop = 0;
+  $("zoom-close").focus();
+}
+function zoomClose() {
+  if ($("zoom").hidden) return;
+  $("zoom").hidden = true;
+  document.body.classList.remove("zoomed");
+  $("pv-img").focus();
+}
+$("pv-img").addEventListener("click", zoomOpen);
+$("pv-img").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); zoomOpen(); } });
+$("zoom").addEventListener("click", zoomClose);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") zoomClose(); });
+
 refresh();

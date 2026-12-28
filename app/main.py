@@ -64,7 +64,7 @@ _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
 FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 THUMB_DPI = 90
-PREVIEW_DPI = 110
+PREVIEW_DPI = 150     # sharp enough to read the zhuyin when the user enlarges the preview (2026-12-28)
 PREVIEW_PAGE_TTL = 600                           # a page sent for preview is kept in memory this long (seconds), so new numbers need no new upload
 PREVIEW_PAGE_CACHE_BYTES = 200 * 1024 * 1024     # at most this much in all; the oldest pages go first (author's decision 2026-12-25)
 

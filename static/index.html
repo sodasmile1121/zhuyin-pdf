@@ -41,7 +41,7 @@ __UMAMI__
         <div class="a-preview idle" id="pv-pane" aria-label="預覽">
           <p class="field-label pv-title">預覽</p>
           <div class="pv-frame">
-            <div class="pv-stage"><img id="pv-img" class="pv-img" alt="預覽" hidden><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p><div id="pv-wait" class="pv-wait" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="pv-wait-text">產生預覽中⋯</span></div></div>
+            <div class="pv-stage"><img id="pv-img" class="pv-img" alt="預覽（點一下放大）" title="點一下放大" tabindex="0" role="button" hidden><span class="pv-zoom-hint" aria-hidden="true">點圖放大</span><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p><div id="pv-wait" class="pv-wait" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="pv-wait-text">產生預覽中⋯</span></div></div>
             <div class="pv-bar">
               <div class="pv-nav">
                 <button type="button" id="pv-prev" class="pv-btn" aria-label="上一頁">‹</button>
@@ -145,6 +145,10 @@ __UMAMI__
       <p>我們收到了</p>
     </div>
   </section>
+  <div id="zoom" class="zoom" role="dialog" aria-modal="true" aria-label="放大的預覽" hidden>
+    <button type="button" id="zoom-close" class="zoom-close" aria-label="關閉">×</button>
+    <img id="zoom-img" class="zoom-img" alt="放大的預覽">
+  </div>
   <script src="/static/app.js?v=__V__"></script>
 </body>
 </html>
