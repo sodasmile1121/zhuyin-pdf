@@ -158,6 +158,8 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-note.bad { color: var(--red); }
 /* the preview can be enlarged: a click opens it over the page, as wide as the window allows, scrolled to read */
 .pv-img:not([hidden]) { cursor: zoom-in; }
+.a-nums .opt-grid[hidden], .opt-grid[hidden] { display: none; }
+#inline-msg { margin: 0; line-height: 1.5; }
 .pv-zoom-hint { display: none; position: absolute; right: 10px; top: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(36, 48, 42, .72); color: #fff; font-size: .78rem; pointer-events: none; }
 .pv-stage:has(.pv-img:not([hidden])) .pv-zoom-hint { display: block; }
 .pv-stage:has(.pv-wait:not([hidden])) .pv-zoom-hint { display: none; }
