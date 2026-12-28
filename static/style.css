@@ -214,6 +214,15 @@ input[type=text].bad { border-color: var(--red); }
           background: var(--ink); color: #fff; font-size: .88rem; line-height: 1.4; text-align: center; opacity: 0; visibility: hidden; transition: opacity .15s; pointer-events: none; z-index: 5; }
 .go-why::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
 .go-why:empty { display: none; }
+/* what each layout suits, on hover (or keyboard focus) over its button; the outer ones open towards the page */
+.mode-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 240px; padding: 7px 12px; border-radius: 8px;
+            background: var(--ink); color: #fff; font-size: .85rem; font-weight: 400; line-height: 1.45; text-align: left; opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; z-index: 6; }
+.mode-tip::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
+.mode:first-of-type .mode-tip { left: 0; transform: none; }
+.mode:first-of-type .mode-tip::after { left: 28px; }
+.mode:last-of-type .mode-tip { left: auto; right: 0; transform: none; }
+.mode:last-of-type .mode-tip::after { left: auto; right: 22px; }
+.mode:hover .mode-tip, .mode:focus-within .mode-tip { opacity: 1; visibility: visible; }
 .go-wrap:hover .go-why, .go-wrap.tell .go-why { opacity: 1; visibility: visible; }
 
 /* Status, errors, results */
