@@ -321,6 +321,13 @@ def test_a_lone_dash_before_a_heading_is_one():
     assert so._ocr_noise("第-次") == "第一次" and so._ocr_noise("1-3頁") == "1-3頁"
 
 
+def test_a_heading_number_read_alone_takes_the_headings_size():
+    ln = lambda t, x0, y0, x1, y1, h: {"text": t, "bbox": (x0, y0, x1, y1), "char_h": h, "block": 0, "para": 0, "chars": []}
+    lines = so._short_heads([ln("四、", 52, 53, 71, 60, 6.4), ln("閱讀測驗", 78, 50, 130, 62, 11.9),
+                             ln("小", 300, 53, 306, 60, 6.4)])
+    assert [l["char_h"] for l in lines] == [11.9, 11.9, 6.4]   # 小, far from the heading, keeps its own size
+
+
 def test_a_labels_blank_is_drawn_again_under_the_bigger_label():
     doc = fitz.open()
     p = doc.new_page()

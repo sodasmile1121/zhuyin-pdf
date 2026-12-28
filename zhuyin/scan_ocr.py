@@ -278,7 +278,7 @@ def lines_from_vision(resp: dict, dpi: int = OCR_DPI, angle: float = 0.0) -> Lis
                 ln = _line(_fullwidth(r), bi, pi)
                 if ln:
                     lines.append(ln)
-    return _blank_brackets(_close_quotes(_join_brackets(_number_one(_split_vertical(lines)))))
+    return _blank_brackets(_close_quotes(_join_brackets(_short_heads(_number_one(_split_vertical(lines))))))
 
 
 PAIRS = (("「", "」"), ("『", "』"), ("（", "）"))
@@ -344,6 +344,23 @@ def _number_one(lines: List[dict]) -> List[dict]:
         host["chars"] = ln["chars"] + host["chars"]
         gone.add(i)
     return [ln for i, ln in enumerate(lines) if i not in gone]
+
+
+def _short_heads(lines: List[dict]) -> List[dict]:
+    """A piece of one or two characters read on its own just left of a line on the same row (「四、」 before 「閱讀測驗」)
+    takes that line's character height: the service's boxes hug the strokes, so a flat 四 or 一 measured alone looked like
+    small print and came out at half the size of the heading it starts."""
+    for ln in lines:
+        if not 1 <= len(HAN.findall(ln["text"])) <= 2 or len(ln["text"].replace(" ", "")) > 3:
+            continue
+        right = [o for o in lines if o is not ln and len(HAN.findall(o["text"])) >= 3
+                 and _same_row([(None, ln["bbox"])], [(None, o["bbox"])])
+                 and 0 <= o["bbox"][0] - ln["bbox"][2] < 2.5 * o["char_h"]]
+        if right:
+            host = min(right, key=lambda o: o["bbox"][0])
+            if ln["char_h"] < 0.8 * host["char_h"]:
+                ln["char_h"] = host["char_h"]
+    return lines
 
 
 def _join_brackets(lines: List[dict]) -> List[dict]:
