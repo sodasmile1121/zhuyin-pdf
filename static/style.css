@@ -138,7 +138,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .check small { display: block; color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .pages-box { padding: 14px 16px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--amber-line); }
 .pages-box[hidden], .status[hidden], .error[hidden], .result[hidden], #result-note[hidden] { display: none; }
-.modes { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.modes { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .modes legend { padding: 0; margin-bottom: 8px; }
 .mode { position: relative; cursor: pointer; }
 .mode input { position: absolute; opacity: 0; width: 0; height: 0; }

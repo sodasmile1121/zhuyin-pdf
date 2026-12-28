@@ -65,6 +65,7 @@ __UMAMI__
             <label class="mode"><input type="radio" name="mode" value="keep" checked><span><b>保留原頁</b></span></label>
             <label class="mode"><input type="radio" name="mode" value="reflow"><span><b>圖上文下</b></span></label>
             <label class="mode"><input type="radio" name="mode" value="text"><span><b>純文字</b></span></label>
+            <label class="mode"><input type="radio" name="mode" value="inline"><span><b>字旁注音</b></span></label>
           </fieldset>
           <div class="a-nums">
             <div class="opt-grid">
@@ -74,6 +75,7 @@ __UMAMI__
               <button type="button" id="opt-reset" class="btn btn-soft">還原預設值</button>
             </div>
             <p id="opt-msg" class="field-msg" aria-live="polite" hidden></p>
+            <p id="inline-msg" class="field-msg" hidden>字旁注音：每個字都留在原本的位置，縮小一點、旁邊加注音，版面不會跑掉；字的大小跟著原稿，上面的數字不適用</p>
           </div>
         </div>
       </div>

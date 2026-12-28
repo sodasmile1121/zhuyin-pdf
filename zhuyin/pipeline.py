@@ -2,12 +2,13 @@ from zhuyin.nlp_service import get_pinyin
 from zhuyin.document_extractor import TextBlock, extract_document
 from zhuyin.layout import LayoutOptions, Typesetter
 from zhuyin.overlay_layout import render_keep_page
+from zhuyin.inline_layout import render_inline_page
 from typing import Optional
 from zhuyin.zhuyin_painter import StackedZhuyinPainter
 
 
 PREVIEW_CHARS = 10
-MODES = ("keep", "reflow", "text")   # keep: the original page with zhuyin written back in place (default); reflow: picture on top, text below; text: the text only, no pictures
+MODES = ("keep", "reflow", "text", "inline")   # keep: the original page with zhuyin written back in place (default); reflow: picture on top, text below; text: the text only, no pictures; inline: every character stays in its place, smaller, its zhuyin beside it (prototype)
 
 
 def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, options: Optional[LayoutOptions] = None,
@@ -18,8 +19,9 @@ def convert_pdf(input_path: str, output_path: str, pages: Optional[str] = None, 
     scans: {page number: recognised lines} for scanned pages (zhuyin.scan_ocr.recognise_pages); not used by "reflow".
     Returns: preview, source pages, output page count, and notes for the user (tables / fallback regions kept as images, skipped blank pages, pages that are only a picture)."""
     annotate = lambda text: get_pinyin([text])[0]
-    if mode == "keep":
-        r = render_keep_page(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options, progress, scans)
+    if mode in ("keep", "inline"):
+        render = render_keep_page if mode == "keep" else render_inline_page
+        r = render(input_path, pages, StackedZhuyinPainter(), annotate, output_path, options, progress, scans)
         return {
             "status": "success",
             "preview": r["first_text"][:PREVIEW_CHARS],

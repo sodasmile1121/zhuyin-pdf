@@ -460,7 +460,13 @@ async function pvRender() {
   }
 }
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
-function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
+function syncMode() {
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  $("backing-row").hidden = mode !== "keep";
+  // 字旁注音 (prototype): the characters keep their size and place from the original, so the numbers don't apply
+  $("inline-msg").hidden = mode !== "inline";
+  document.querySelectorAll(".opt-grid input").forEach((el) => { el.disabled = mode === "inline"; });
+}
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
 $("backing").addEventListener("change", () => pvSchedule(0));
 syncMode();
