@@ -24,8 +24,9 @@ HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 ZY = re.compile(r"[ㄅ-ㄩ]")
 EM_CENTRE = 0.38      # the centre of a character's box above its baseline, in font sizes (Noto; most CJK fonts are close)
 MIN_SCALE = 0.45      # a character is never made smaller than this share of its size
-MIN_ZY_PT = 3.5       # the zhuyin is never smaller than this (review 2026-12-28: at 2 pt it couldn't be read); the character
-MIN_CHAR_PT = 3.0     # gives way for it, down to this size
+MIN_ZY_PT = 2.5       # the zhuyin is brought up to this where it would be smaller (at 2 pt it couldn't be read), but the
+CHAR_KEEP = 0.9       # character gives up at most a tenth of its size for it: the character comes first, the zhuyin helps
+                      # (author's choice 2026-12-28, after a 3.5 pt floor shrank the characters of a test to 5 pt)
 ZY_COLUMN = 1.75      # the width of a zhuyin column (with its tone) in zhuyin sizes
 # drawn again at the same scale as the characters (so a line keeps one proportion), except the marks of a blank to fill in:
 # made smaller they would no longer join into a line, nor sit where the answer goes
@@ -174,18 +175,18 @@ def _scale(lines: List[list], cell_ratio: float) -> float:
 
 def _sizes(room: float, t: float, pitch: float, cell_ratio: float) -> tuple:
     """The character's size and its zhuyin's in a place `room` wide on lines `pitch` apart, the character first meant at t:
-    the zhuyin keeps at least MIN_ZY_PT (as far as the lines above and below leave room) and the character shrinks for it."""
+    the zhuyin is brought up towards MIN_ZY_PT (as far as the lines above and below leave room) only as far as the character
+    keeps CHAR_KEEP of its size."""
     z = t * 0.30
     if z >= MIN_ZY_PT:
         return t, z
-    z = min(MIN_ZY_PT, pitch / 3.3)                          # three symbols stacked must not reach the next line's
-    if z <= t * 0.30:
-        return t, t * 0.30
-    nt = (room - ZY_COLUMN * z - 0.5) / 1.08
-    if nt < MIN_CHAR_PT:
-        nt = min(t, MIN_CHAR_PT)
-        z = max(t * 0.30, (room - 1.08 * nt - 0.5) / ZY_COLUMN)
-    return min(t, nt), z
+    want = min(MIN_ZY_PT, pitch / 3.3)                       # three symbols stacked must not reach the next line's
+    if want <= z:
+        return t, z
+    nt = max(t * CHAR_KEEP, (room - ZY_COLUMN * want - 0.5) / 1.08)
+    nt = min(t, nt)
+    z = max(z, min(want, (room - 1.08 * nt - 0.5) / ZY_COLUMN))
+    return nt, z
 
 
 def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
