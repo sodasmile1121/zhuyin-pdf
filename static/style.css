@@ -215,7 +215,7 @@ input[type=text].bad { border-color: var(--red); }
 .go-why::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
 .go-why:empty { display: none; }
 /* what each layout suits, on hover (or keyboard focus) over its button; the outer ones open towards the page */
-.mode-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 240px; padding: 7px 12px; border-radius: 8px;
+.mode-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; white-space: nowrap; padding: 6px 12px; border-radius: 8px;
             background: var(--ink); color: #fff; font-size: .85rem; font-weight: 400; line-height: 1.45; text-align: left; opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; z-index: 6; }
 .mode-tip::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); }
 .mode:first-of-type .mode-tip { left: 0; transform: none; }
