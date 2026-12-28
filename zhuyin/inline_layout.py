@@ -1,0 +1,311 @@
+"""Layout 字旁注音 (prototype, 2026-12-28): every character stays where it is on the page.
+
+Each Chinese character is made smaller inside its own place on the line, and its zhuyin goes into the room that frees up
+on its right. Nothing moves: brackets, blanks, answer lines, tables, numbers and pictures stay exactly where they were, so a
+worksheet or a test cannot come apart. The cost is size: a character keeps about 60% of its height.
+Only the Chinese characters are covered and drawn again; punctuation, digits and Latin letters are left as they are.
+"""
+import io
+from typing import Callable, Dict, List
+
+import fitz
+from reportlab.lib import colors
+from reportlab.pdfgen import canvas
+
+from zhuyin.document_extractor import ScannedPdfError
+from zhuyin.overlay_layout import _cover, _looks_blank
+from zhuyin.page_selection import parse_page_selection
+from zhuyin.zhuyin_painter import MEDIUM, REGULAR, register_fonts
+
+import re
+
+HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
+ZY = re.compile(r"[ㄅ-ㄩ]")
+EM_CENTRE = 0.38      # the centre of a character's box above its baseline, in font sizes (Noto; most CJK fonts are close)
+MIN_SCALE = 0.45      # a character is never made smaller than this share of its size
+# drawn again at the same scale as the characters (so a line keeps one proportion), except the marks of a blank to fill in:
+# made smaller they would no longer join into a line, nor sit where the answer goes
+LEAVE = set("＿_﹍﹏‾—─━－–-") | {" ", "\u3000"}
+_INK: Dict[str, tuple] = {}
+
+
+def _ink(c: str) -> tuple:
+    """Where a glyph's ink lies, in font sizes from its origin on the baseline (y down): (x0, y0, x1, y1)."""
+    if c not in _INK:
+        import os
+        doc = fitz.open()
+        p = doc.new_page(width=300, height=300)
+        p.insert_text((100, 200), c, fontsize=100,
+                      fontfile=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "NotoSansTC-Regular.ttf"), fontname="N")
+        pix = p.get_pixmap(dpi=72, colorspace=fitz.csGRAY, alpha=False)
+        xs, ys = [], []
+        smp, w = pix.samples, pix.width
+        for y in range(pix.height):
+            row = smp[y * w:(y + 1) * w]
+            for x in range(w):
+                if row[x] < 128:
+                    xs.append(x); ys.append(y)
+        _INK[c] = ((min(xs) - 100) / 100, (min(ys) - 200) / 100, (max(xs) + 1 - 100) / 100, (max(ys) + 1 - 200) / 100) if xs else (0, -0.5, 0.5, 0)
+    return _INK[c]
+
+
+STYLE: Dict[int, tuple] = {}   # id of a character's tuple -> (its colour 0-1 RGB, bold); filled while a page is read
+
+
+def _pdf_groups(page) -> List[List[list]]:
+    """Paragraphs of the page's horizontal text: [[line, ...], ...], a line being [(char, rect, size, baseline y), ...]."""
+    groups = []
+    for b in page.get_text("rawdict")["blocks"]:
+        if b.get("type") != 0:
+            continue
+        lines = []
+        for ln in b["lines"]:
+            if abs(ln["dir"][0] - 1) > 0.01 or abs(ln["dir"][1]) > 0.01:
+                continue                                  # rotated text stays as it is
+            chars = []
+            for s in ln["spans"]:
+                rgb = fitz.sRGB_to_rgb(s.get("color", 0))
+                bold = bool(s.get("flags", 0) & 16) or "bold" in s.get("font", "").lower()
+                for ch in s["chars"]:
+                    t = (ch["c"], fitz.Rect(ch["bbox"]), s["size"], ch["origin"][1])
+                    STYLE[id(t)] = (tuple(v / 255 for v in rgb), bold)
+                    chars.append(t)
+            if chars:
+                lines.append(chars)
+        text = "".join(c for ln in lines for c, *_ in ln)
+        han = [i for i, c in enumerate(text) if HAN.match(c)]
+        if lines and not (han and sum(1 for i in han if i + 1 < len(text) and ZY.match(text[i + 1])) >= 0.5 * len(han)):
+            groups.append(lines)                          # (text that already carries zhuyin is left as it is)
+    return groups
+
+
+def _ground(sample: fitz.Pixmap, rect: fitz.Rect) -> float:
+    """The median grey (0-1) of a thin ring just outside rect on a small grey rendering of the page: what the text sits on."""
+    z = 36 / 72.0
+    x0, y0 = max(0, int((rect.x0 - 5) * z)), max(0, int((rect.y0 - 5) * z))
+    x1, y1 = min(sample.width - 1, int((rect.x1 + 5) * z)), min(sample.height - 1, int((rect.y1 + 5) * z))
+    vals = [sample.pixel(x, y)[0] for x in range(x0, x1 + 1) for y in (y0, y1)] + \
+           [sample.pixel(x, y)[0] for y in range(y0, y1 + 1) for x in (x0, x1)]
+    return sorted(vals)[len(vals) // 2] / 255 if vals else 1.0
+
+
+def _scan_groups(scan, page=None) -> tuple:
+    """The same from a scan's recognised lines: paragraphs, and the paper colour of each character to cover."""
+    from zhuyin.scan_ocr import GLYPH_HEIGHT, _traditional
+    lines = [(ln, scan.paper.get(i)) for i, ln in enumerate(scan.lines)] + list(scan.table_lines)
+    lines += [(ln, None) for ln in scan.templates]
+    paras: Dict[tuple, list] = {}
+    paper_of = {}
+    sample = page.get_pixmap(dpi=36, colorspace=fitz.csGRAY, alpha=False) if page is not None else None
+    for ln, paper in lines:
+        # light text on a dark band stays light (the paper read around the text can't tell: there the text is the light part)
+        dark = sample is not None and _ground(sample, fitz.Rect(ln["bbox"])) < 0.45
+        chars = []
+        for c, b in ln["chars"]:
+            if not b or not c.strip():
+                continue
+            r = fitz.Rect(b)
+            size = ln["char_h"] / GLYPH_HEIGHT
+            t = (_traditional(c), r, size, (r.y0 + r.y1) / 2 + EM_CENTRE * size)
+            STYLE[id(t)] = ((1, 1, 1) if dark else (0, 0, 0), False)
+            chars.append(t)
+        if chars:
+            key = (ln["block"], ln["para"], id(ln) if paper is None else 0)
+            paras.setdefault(key, []).append(chars)
+            MARKS.setdefault(key, []).extend(_unread_marks(ln))
+            for ch in chars:
+                paper_of[id(ch)] = paper
+    keys = list(paras)
+    return [paras[k] for k in keys], paper_of, [MARKS.get(k, []) for k in keys]
+
+
+MARKS: Dict[tuple, list] = {}
+
+
+def _unread_marks(ln: dict) -> list:
+    """Marks of the line the service did not read (a 「）。」 left out, a closing quote missed): they can't be drawn again as
+    text, so their piece of the scan is made smaller in its place instead. A blank's line is no such mark."""
+    h = ln["char_h"]
+    out = [fitz.Rect(r) for r in ln.get("cover", []) if fitz.Rect(r).height > 4 and fitz.Rect(r).width < 3 * h]
+    if ln.get("reach"):
+        x1 = ln["bbox"][2]
+        out.append(fitz.Rect(x1, ln["bbox"][1] - 1, x1 + ln["reach"] * h * 1.1, ln["bbox"][3] + 1))
+    return out
+
+
+def _pitch(ln: list, k: int) -> float:
+    """The room a character has on its line: the distance from its centre to the next character's (to the previous one's
+    for the last character). Centres, not edges: a scan's boxes hug the strokes, so a narrow 子 has a narrow box."""
+    cx = lambda i: (ln[i][1].x0 + ln[i][1].x1) / 2
+    if k + 1 < len(ln):
+        return cx(k + 1) - cx(k)
+    if k > 0:
+        return cx(k) - cx(k - 1)
+    return ln[k][2]
+
+
+def _scale(lines: List[list], cell_ratio: float) -> float:
+    """The share of its size every character of the paragraph keeps. A line's room per character is the distance between
+    neighbouring Chinese characters' centres (a closing quote right after a character, or a blank, says nothing about it);
+    the tightest line decides, so the paragraph stays one size."""
+    best = 1.0
+    for ln in lines:
+        cx = [((r.x0 + r.x1) / 2, HAN.match(c), size) for c, r, size, _b in ln]
+        steps = [b[0] - a[0] for a, b in zip(cx, cx[1:]) if a[1] and b[1] and b[0] > a[0]]
+        sizes = [size for _x, han, size in cx if han]
+        if not sizes:
+            continue
+        size = sorted(sizes)[len(sizes) // 2]
+        # (near the tight end: a line set a little tighter here and there must still take the zhuyin; a step far below the
+        # rest is a box the service drew too wide, not the spacing)
+        if steps:
+            steps.sort()
+            med = steps[len(steps) // 2]
+            pitch = min(s_ for s_ in steps if s_ >= 0.8 * med)
+        else:
+            pitch = size
+        best = min(best, pitch / (cell_ratio * size))
+    return min(1.0, best)          # below MIN_SCALE the paragraph can't take its zhuyin: the caller leaves it as it is
+
+
+def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
+                       options=None, progress: Callable = None, scans: dict = None) -> dict:
+    tick = progress or (lambda *a: None)
+    register_fonts()
+    ratio = 1 + painter.GAP_AFTER_CHAR + painter.GROUP_WIDTH        # a character and its zhuyin, in character sizes
+    out = fitz.open()
+    info = {"tables": 0, "regions": 0, "image_only": [], "blank": [], "first_text": "", "counts": []}
+    with fitz.open(path) as doc:
+        selected = parse_page_selection(pages, len(doc))
+        info.update(selected=selected, total_pages=len(doc))
+        found_text = False
+        for k, no in enumerate(selected):
+            tick("write", k, len(selected))
+            page = doc[no - 1]
+            scan = None
+            STYLE.clear()
+            MARKS.clear()
+            marks_of = []
+            if scans and no in scans:
+                from zhuyin.scan_ocr import analyse_scan
+                scan = analyse_scan(page, scans[no])
+                groups, paper_of, marks_of = _scan_groups(scan, page)
+                info["regions"] += scan.kept_regions
+            else:
+                groups, paper_of = _pdf_groups(page), {}
+            jobs = []                                      # (char tuple, new size, zhuyin; "" for a character without zhuyin)
+            has_zy = False
+            stamps = []                                    # (piece of the scan, the smaller place it goes to)
+            # text of one size on the page takes one scale, the smallest its paragraphs need (a page with lines at 72% and
+            # lines at 60% looked uneven)
+            def size_of(lines):
+                sizes = sorted(ch[2] for ln in lines for ch in ln)
+                return sizes[len(sizes) // 2]
+            own = [(size_of(lines), _scale(lines, ratio)) for lines in groups]
+            for gi, lines in enumerate(groups):
+                text = "".join(c for ln in lines for c, *_ in ln)
+                readings = annotate(text)
+                if len(readings) != len(text):
+                    continue
+                sz = own[gi][0]
+                if own[gi][1] < MIN_SCALE:                 # set too tight for any zhuyin (tiny print): left as it is
+                    info["regions"] += 1
+                    continue
+                f = min(fg for sg, fg in own if abs(sg - sz) <= 0.12 * sz and fg >= MIN_SCALE)
+                for m in (marks_of[gi] if gi < len(marks_of) else []):
+                    cx, cy = (m.x0 + m.x1) / 2, (m.y0 + m.y1) / 2
+                    stamps.append((m, fitz.Rect(cx - m.width * f / 2, cy - m.height * f / 2, cx + m.width * f / 2, cy + m.height * f / 2)))
+                # a character set tighter than the rest of its line (an italic word, a squeezed pair) gets a little smaller
+                # on its own, so its zhuyin never reaches the next character; if even the smallest size can't make room,
+                # the paragraph is left as it is
+                local = {}
+                for ln in lines:
+                    for k, ch in enumerate(ln):
+                        if k + 1 < len(ln) and HAN.match(ch[0]) and HAN.match(ln[k + 1][0]):
+                            room = (ln[k + 1][1].x0 + ln[k + 1][1].x1) / 2 - (ch[1].x0 + ch[1].x1) / 2
+                            local[id(ch)] = min(f, room / (ratio * ch[2]))
+                if any(v < MIN_SCALE for v in local.values()):
+                    info["regions"] += 1
+                    continue
+                part = []
+                i = 0
+                for ln in lines:
+                    for ch in ln:
+                        c, r, size, base = ch
+                        zy = readings[i].get("zy") if HAN.match(c) else ""
+                        i += 1
+                        if zy:
+                            part.append((ch, local.get(id(ch), f) * size, zy))
+                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙":
+                            part.append((ch, f * size, ""))      # digits, punctuation, brackets: the same scale
+                jobs += part
+                has_zy = has_zy or any(z for _c, _s, z in part)
+                if not info["first_text"] and text.strip():
+                    info["first_text"] = text.strip()
+            if not has_zy:
+                jobs = []
+            if not jobs:
+                if _looks_blank(page):
+                    info["blank"].append(no); info["counts"].append(0)
+                else:
+                    out.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
+                    info["image_only"].append(no); info["counts"].append(1)
+                continue
+            found_text = True
+            W, H = page.rect.width, page.rect.height
+            # the background: the page with the characters to rewrite taken away (each one alone: what is beside it stays)
+            bg = fitz.open()
+            bg.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
+            p = bg[0]
+            if scan is None:
+                for (c, r, size, base), _s, _z in jobs:
+                    cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+                    p.add_redact_annot(fitz.Rect(cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5), fill=False)
+                p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+            else:
+                erase = [(fitz.Rect(ch[1]) + (-1, -1, 1, 1), paper_of.get(id(ch)) or scan.paper.get(0) or (1, 1, 1))
+                         for ch, _s, _z in jobs]
+                erase += [(m + (-1, -1, 1, 1), (1, 1, 1)) for m, _t in stamps]
+                _cover(p, erase)
+            buf = io.BytesIO()
+            cv = canvas.Canvas(buf, pagesize=(W, H))
+            cv.setFillColor(colors.black)
+            ink = painter.COLOR
+            for ch, new, zy in jobs:
+                c, r, size, base = ch
+                centre = base - EM_CENTRE * size            # the character's centre stays where it was
+                y = H - (centre + EM_CENTRE * new)          # reportlab: y grows upwards
+                rgb, bold = STYLE.get(id(ch), ((0, 0, 0), False))
+                colour = colors.Color(*rgb)
+                font = MEDIUM if bold else REGULAR
+                cv.setFont(font, new)
+                cv.setFillColor(colour)
+                if zy:
+                    # the character and its zhuyin together sit where the character sat: centred on its old centre
+                    x = (r.x0 + r.x1) / 2 - ratio * new / 2
+                    cv.drawString(x, y, c)
+                    painter.COLOR = colour if rgb != (0, 0, 0) else ink   # the zhuyin in the character's colour
+                    painter.draw(cv, x, y, new, zy)
+                elif scan is not None:
+                    # a scan's box hugs the ink: the smaller mark's ink is centred where the old ink was
+                    ix0, iy0, ix1, iy1 = _ink(c)
+                    cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+                    cv.drawString(cx - (ix0 + ix1) / 2 * new, H - (cy - (iy0 + iy1) / 2 * new), c)
+                else:
+                    # a PDF's box is the character's own cell: the smaller one is centred in it, on the line's baseline
+                    cv.drawString((r.x0 + r.x1) / 2 - cv.stringWidth(c, font, new) / 2, y, c)
+            painter.COLOR = ink
+            cv.showPage()
+            cv.save()
+            overlay = fitz.open("pdf", buf.getvalue())
+            q = out.new_page(width=W, height=H)
+            q.show_pdf_page(q.rect, bg, 0)
+            q.show_pdf_page(q.rect, overlay, 0)
+            for m, target in stamps:                       # unread marks, made smaller in their place
+                q.show_pdf_page(target, doc, no - 1, clip=m)
+            info["counts"].append(1)
+        if not found_text:
+            raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
+    out.save(out_path, garbage=3, deflate=True)
+    tick("write", len(selected), len(selected))
+    return info

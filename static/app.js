@@ -266,7 +266,18 @@ function pvWait(on) {
   setText($("pv-wait-text"), "產生預覽中⋯");
   pvWaitTimer = setTimeout(() => setText($("pv-wait-text"), "還在處理中⋯掃描檔或照片要先辨識文字，大約要 5 到 10 秒"), PV_WAIT_SLOW);
 }
-function pvNote(text, bad) { const n = $("pv-note"); setText(n, text); n.classList.toggle("bad", !!bad); n.hidden = !text; }
+function pvNote(text, bad) {
+  const n = $("pv-note");
+  n.textContent = "";
+  String(text || "").split("\n").forEach((line) => {          // one sentence a line
+    const d = document.createElement("span");
+    d.className = "note-line";
+    setText(d, line);
+    n.appendChild(d);
+  });
+  n.classList.toggle("bad", !!bad);
+  n.hidden = !text;
+}
 /* The pages the user chose to convert (original page numbers, within the file), or null when the whole file is converted */
 function pvSelected() {
   if (!$("partial").checked) return null;
@@ -439,8 +450,8 @@ async function pvRender() {
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : e.scan ? (SCAN_NOTES[e.scan] || SCAN_NOTES.scanned_pdf)
       : e.imageOnly ? "這一頁是純圖片，會照原樣放進成品，不加注音"
-      : e.scanned && e.n > 1 ? `這一頁是掃描檔，字是電腦辨識的，可能有錯字（排成了 ${e.n} 頁，這是第 ${pv.sub} 頁）`
-      : e.scanned ? "這一頁是掃描檔，字是電腦辨識的，可能有錯字"
+      : e.scanned && e.n > 1 ? `掃描檔的字是電腦辨識的，可能有錯字\n排成了 ${e.n} 頁，這是第 ${pv.sub} 頁`
+      : e.scanned ? "掃描檔的字是電腦辨識的，可能有錯字"
       : e.n > 1 ? `這一頁排成了 ${e.n} 頁，這是第 ${pv.sub} 頁` : "");
     // fetch what "next" will show while the user looks at this page, once the numbers have stayed put for a moment
     // (a fetch started while the user is still changing them would only make the next picture wait)
@@ -460,7 +471,14 @@ async function pvRender() {
   }
 }
 OPTS.forEach((o) => $(o.id).addEventListener("input", () => pvSchedule(450)));
-function syncMode() { $("backing-row").hidden = document.querySelector('input[name="mode"]:checked').value !== "keep"; }
+function syncMode() {
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  $("backing-row").hidden = mode !== "keep";
+  // 字旁注音 (prototype): the characters keep their size and place from the original, so the numbers don't apply: the
+  // note takes their place (the right page keeps its height)
+  $("inline-msg").hidden = mode !== "inline";
+  document.querySelector(".opt-grid").hidden = mode === "inline";
+}
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { syncMode(); pvSchedule(0); }));
 $("backing").addEventListener("change", () => pvSchedule(0));
 syncMode();
