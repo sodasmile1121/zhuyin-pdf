@@ -55,6 +55,7 @@ function refresh() {
   setText($("go-why"), why);
   if (!why) $("go-wrap").classList.remove("tell");
   pvOnSelection();                                     // the preview follows the chosen pages
+  resultSync();
 }
 
 $("go-wrap").addEventListener("click", () => {      // the disabled button itself gets no clicks (pointer-events: none), its wrapper does
@@ -165,6 +166,9 @@ function showResult(body) {
   notes.flatMap((t) => t.split("\n")).forEach((t) => { const line = document.createElement("span"); line.className = "note-line"; setText(line, t); box.appendChild(line); });
   $("result-note").hidden = notes.length === 0;
   $("download").href = body.download_url;
+  resultSig = pendingSig;
+  $("download").hidden = false;
+  $("result-stale").hidden = true;
   track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
   show("result", true);
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -291,7 +295,7 @@ function pvNav() {
   const sel = pvSelected(), cur = pvCurrent();
   $("pv-prev").disabled = pv.sub <= 1 && (sel ? !sel.some((p) => p < cur) : cur <= 1);
   $("pv-next").disabled = pv.sub >= pv.subTotal && (sel ? !sel.some((p) => p > cur) : (!pv.total || cur >= pv.total));
-  setText($("pv-total"), !pv.total ? "" : sel ? `選了 ${sel.length} 頁` : `共 ${pv.total} 頁`);
+  setText($("pv-total"), !pv.total ? "" : sel ? `選了 ${sel.length} 頁` : `原檔共 ${pv.total} 頁`);
   $("pv-page").max = pv.total || "";
 }
 /* The chosen pages changed: if the page on show is no longer among them, jump to the first chosen page */
@@ -327,7 +331,21 @@ function pvReset() {           // a new file was chosen
   }, () => {});
   if (chosen) pvSchedule(0);                       // the preview is always on show: what the result will look like, right away
 }
-function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); }
+function pvSchedule(ms) { clearTimeout(pv.timer); pv.timer = setTimeout(pvRender, ms); resultSync(); }
+
+/* The result belongs to the settings it was made with: once the layout, the numbers, the backing or the pages change, the
+   download gives way to a note asking for a new conversion (a parent would otherwise print the old file) */
+var resultSig = null, pendingSig = null;   // (var: refresh() may run before this line on load)
+function settingsSig() {
+  const o = readOptions();
+  return [o.ok ? o.query : "?", $("partial").checked ? $("pages").value.trim() : "all"].join("|");
+}
+function resultSync() {
+  if ($("result").hidden || resultSig === null) return;
+  const stale = settingsSig() !== resultSig;
+  $("download").hidden = stale;
+  $("result-stale").hidden = !stale;
+}
 
 async function pvLoad() {      // load the chosen PDF once in the browser (pdf-lib), to count its pages and cut single pages out of it
   if (pv.doc && pv.file === chosen) return pv.doc;
@@ -450,9 +468,9 @@ async function pvRender() {
     pvNote(sel && !sel.includes(want) ? `第 ${want} 頁沒有選，不會轉換`
       : e.scan ? (SCAN_NOTES[e.scan] || SCAN_NOTES.scanned_pdf)
       : e.imageOnly ? "這一頁是純圖片，會照原樣放進成品，不加注音"
-      : e.scanned && e.n > 1 ? `掃描檔的字是電腦辨識的，可能有錯字\n排成了 ${e.n} 頁，這是第 ${pv.sub} 頁`
+      : e.scanned && e.n > 1 ? `掃描檔的字是電腦辨識的，可能有錯字\n這一頁轉換後變成 ${e.n} 頁，這是其中第 ${pv.sub} 頁`
       : e.scanned ? "掃描檔的字是電腦辨識的，可能有錯字"
-      : e.n > 1 ? `這一頁排成了 ${e.n} 頁，這是第 ${pv.sub} 頁` : "");
+      : e.n > 1 ? `這一頁轉換後變成 ${e.n} 頁，這是其中第 ${pv.sub} 頁` : "");
     // fetch what "next" will show while the user looks at this page, once the numbers have stayed put for a moment
     // (a fetch started while the user is still changing them would only make the next picture wait)
     const nx = pvNextKey(want, pv.sub, e.n);
@@ -512,6 +530,7 @@ async function convert() {
   resetMessages();
   const lay = readOptions();
   if (!lay.ok) { showOptMsg(lay.msg); return; }
+  pendingSig = settingsSig();
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;

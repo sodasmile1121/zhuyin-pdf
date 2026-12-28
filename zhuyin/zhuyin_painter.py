@@ -48,10 +48,11 @@ class StackedZhuyinPainter:
         symbols = list(z[:-1] if tone else z)
         return symbols, tone, neutral
 
-    def draw(self, c, x: float, y: float, size: float, zy: str) -> None:
-        """x: left edge of the character; y: its baseline. The zhuyin group is as tall as the character box and vertically aligned."""
+    def draw(self, c, x: float, y: float, size: float, zy: str, zsize: float = None) -> None:
+        """x: left edge of the character; y: its baseline. The zhuyin group is as tall as the character box and vertically aligned.
+        zsize: the zhuyin's own size when it must not follow the character's (字旁注音 keeps it readable beside a small character)."""
         symbols, tone, neutral = self.split(zy)
-        zs = size * self.SYMBOL_SIZE
+        zs = zsize or size * self.SYMBOL_SIZE
         col_x = x + size * (1 + self.GAP_AFTER_CHAR)
         center_y = y + size * 0.38                      # centre of the character box (Noto's em-box centre is about 0.38 em above the baseline)
         top = center_y + len(symbols) * zs / 2          # symbols stacked vertically, centred in the group box

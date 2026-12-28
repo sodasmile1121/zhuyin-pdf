@@ -11,6 +11,7 @@ Rules:
   are not extracted as text; the whole region is kept as an image (no zhuyin, but no garbled output)
 """
 import re
+import statistics
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
@@ -103,8 +104,10 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             chars = "".join(_core(line_text(l)) for l in singles)
             if chars and chars in "".join(_core(line_text(l)) for l in fulls):
                 lines = fulls
-        # Some PDFs keep two text columns in one block with their lines interleaved: split such a block into its columns
-        for group in _split_line_columns(lines, page.rect.width):
+        # Some PDFs keep two text columns in one block with their lines interleaved: split such a block into its columns;
+        # then a line that stops well short of the block's right edge, with more below it, ends its paragraph there
+        # (one sentence a line, a list, a poem: kept apart instead of joined; review 2026-12-28)
+        for group in (g for col in _split_line_columns(lines, page.rect.width) for g in _split_short_lines(col)):
             spans = [s for l in group for s in l["spans"]]
             text = clean_text("".join(s["text"] for s in spans))
             if not text:
@@ -118,6 +121,42 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated,
                                     lines=len(group) if data is not None else 1))
     return _drop_duplicate_blocks(blocks)
+
+
+def _split_short_lines(lines: list) -> list:
+    """The lines of a block cut after every row that ends more than two and a half characters short of the block's right
+    edge (a wrapped Chinese line runs to the edge). Lines on one row (a change of font splits a row) stay together; vertical
+    text (one character a line) is left whole."""
+    if len(lines) < 2:
+        return [lines]
+    texts = [clean_text("".join(s["text"] for s in l["spans"])) for l in lines]
+    if max(len(t) for t in texts) <= 1:
+        return [lines]
+    rows = []
+    for l in sorted(lines, key=lambda l: (l["bbox"][1], l["bbox"][0])):
+        if rows and l["bbox"][1] < rows[-1][-1]["bbox"][3] - 0.5 * (l["bbox"][3] - l["bbox"][1]):
+            rows[-1].append(l)
+        else:
+            rows.append([l])
+    if len(rows) < 2:
+        return [lines]
+    right = max(l["bbox"][2] for l in lines)
+    size = statistics.median(s["size"] for l in lines for s in l["spans"] if s["text"].strip()) if any(
+        s["text"].strip() for l in lines for s in l["spans"]) else 12
+    short = [max(l["bbox"][2] for l in row) < right - 2.5 * size for row in rows]
+    # one sentence a line: some rows are short and every row ends a sentence; then the longest row ends its own too
+    ends = lambda row: clean_text("".join(s["text"] for l in sorted(row, key=lambda l: l["bbox"][0]) for s in l["spans"]))[-1:] in "。！？!?」』"
+    if any(short[:-1]) and all(ends(row) for row in rows):
+        short = [True] * len(rows)
+    out, cur = [], []
+    for k, row in enumerate(rows):
+        cur += row
+        if k + 1 < len(rows) and short[k]:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
 
 
 def _split_line_columns(lines: list, page_w: float) -> list:

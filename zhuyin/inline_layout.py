@@ -6,6 +6,7 @@ worksheet or a test cannot come apart. The cost is size: a character keeps about
 Only the Chinese characters are covered and drawn again; punctuation, digits and Latin letters are left as they are.
 """
 import io
+import statistics
 from typing import Callable, Dict, List
 
 import fitz
@@ -23,6 +24,9 @@ HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 ZY = re.compile(r"[ㄅ-ㄩ]")
 EM_CENTRE = 0.38      # the centre of a character's box above its baseline, in font sizes (Noto; most CJK fonts are close)
 MIN_SCALE = 0.45      # a character is never made smaller than this share of its size
+MIN_ZY_PT = 3.5       # the zhuyin is never smaller than this (review 2026-12-28: at 2 pt it couldn't be read); the character
+MIN_CHAR_PT = 3.0     # gives way for it, down to this size
+ZY_COLUMN = 1.75      # the width of a zhuyin column (with its tone) in zhuyin sizes
 # drawn again at the same scale as the characters (so a line keeps one proportion), except the marks of a blank to fill in:
 # made smaller they would no longer join into a line, nor sit where the answer goes
 LEAVE = set("＿_﹍﹏‾—─━－–-") | {" ", "\u3000"}
@@ -168,6 +172,22 @@ def _scale(lines: List[list], cell_ratio: float) -> float:
     return min(1.0, best)          # below MIN_SCALE the paragraph can't take its zhuyin: the caller leaves it as it is
 
 
+def _sizes(room: float, t: float, pitch: float, cell_ratio: float) -> tuple:
+    """The character's size and its zhuyin's in a place `room` wide on lines `pitch` apart, the character first meant at t:
+    the zhuyin keeps at least MIN_ZY_PT (as far as the lines above and below leave room) and the character shrinks for it."""
+    z = t * 0.30
+    if z >= MIN_ZY_PT:
+        return t, z
+    z = min(MIN_ZY_PT, pitch / 3.3)                          # three symbols stacked must not reach the next line's
+    if z <= t * 0.30:
+        return t, t * 0.30
+    nt = (room - ZY_COLUMN * z - 0.5) / 1.08
+    if nt < MIN_CHAR_PT:
+        nt = min(t, MIN_CHAR_PT)
+        z = max(t * 0.30, (room - 1.08 * nt - 0.5) / ZY_COLUMN)
+    return min(t, nt), z
+
+
 def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
                        options=None, progress: Callable = None, scans: dict = None) -> dict:
     tick = progress or (lambda *a: None)
@@ -227,6 +247,13 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 if any(v < MIN_SCALE for v in local.values()):
                     info["regions"] += 1
                     continue
+                # the distance between the paragraph's lines (a single line: one and a half of its size): the zhuyin, kept
+                # readable beside a small character, must not reach the line above or below
+                centres = [statistics.median((r_.y0 + r_.y1) / 2 for _c, r_, _s, _b in ln) for ln in lines]
+                steps = [b_ - a_ for a_, b_ in zip(centres, centres[1:]) if b_ - a_ > 0.5 * sz]
+                pitch = statistics.median(steps) if steps else 1.6 * sz
+                t_rep, _z = _sizes(f * ratio * sz, f * sz, pitch, ratio)
+                k_par = t_rep / (f * sz)                             # what the zhuyin's room took from the characters
                 part = []
                 i = 0
                 for ln in lines:
@@ -235,11 +262,13 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                         zy = readings[i].get("zy") if HAN.match(c) else ""
                         i += 1
                         if zy:
-                            part.append((ch, local.get(id(ch), f) * size, zy))
+                            lf = local.get(id(ch), f)
+                            t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
+                            part.append((ch, t, zy, z))
                         elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙":
-                            part.append((ch, f * size, ""))      # digits, punctuation, brackets: the same scale
+                            part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
-                has_zy = has_zy or any(z for _c, _s, z in part)
+                has_zy = has_zy or any(z for _c, _s, z, _zs in part)
                 if not info["first_text"] and text.strip():
                     info["first_text"] = text.strip()
             if not has_zy:
@@ -258,20 +287,20 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             bg.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
             p = bg[0]
             if scan is None:
-                for (c, r, size, base), _s, _z in jobs:
+                for (c, r, size, base), _s, _z, _zs in jobs:
                     cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
                     p.add_redact_annot(fitz.Rect(cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5), fill=False)
                 p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
             else:
                 erase = [(fitz.Rect(ch[1]) + (-1, -1, 1, 1), paper_of.get(id(ch)) or scan.paper.get(0) or (1, 1, 1))
-                         for ch, _s, _z in jobs]
+                         for ch, _s, _z, _zs in jobs]
                 erase += [(m + (-1, -1, 1, 1), (1, 1, 1)) for m, _t in stamps]
                 _cover(p, erase)
             buf = io.BytesIO()
             cv = canvas.Canvas(buf, pagesize=(W, H))
             cv.setFillColor(colors.black)
             ink = painter.COLOR
-            for ch, new, zy in jobs:
+            for ch, new, zy, zs in jobs:
                 c, r, size, base = ch
                 centre = base - EM_CENTRE * size            # the character's centre stays where it was
                 y = H - (centre + EM_CENTRE * new)          # reportlab: y grows upwards
@@ -282,10 +311,10 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 cv.setFillColor(colour)
                 if zy:
                     # the character and its zhuyin together sit where the character sat: centred on its old centre
-                    x = (r.x0 + r.x1) / 2 - ratio * new / 2
+                    x = (r.x0 + r.x1) / 2 - (1.08 * new + ZY_COLUMN * zs) / 2
                     cv.drawString(x, y, c)
                     painter.COLOR = colour if rgb != (0, 0, 0) else ink   # the zhuyin in the character's colour
-                    painter.draw(cv, x, y, new, zy)
+                    painter.draw(cv, x, y, new, zy, zsize=zs)
                 elif scan is not None:
                     # a scan's box hugs the ink: the smaller mark's ink is centred where the old ink was
                     ix0, iy0, ix1, iy1 = _ink(c)

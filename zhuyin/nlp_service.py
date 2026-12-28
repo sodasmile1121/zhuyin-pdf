@@ -9,7 +9,8 @@ from zhuyin.measure_words import apply_measure_ge
 from zhuyin.shu_verb import apply_shu_verb
 from zhuyin.bei_carry import apply_bei_carry
 from zhuyin.kin_terms import apply_kin_terms
-from zhuyin.context_rules import apply_chang, apply_dao_fall, apply_huan, apply_le_liao, apply_tiao_adjust, apply_zhong_verb, fix_zhong_noun
+from zhuyin.context_rules import (apply_chang, apply_dao_fall, apply_huan, apply_jiao_teach, apply_jue_sleep, apply_le_liao,
+                                   apply_tiao_adjust, apply_zhong_verb, fix_zhong_noun)
 from zhuyin.tone_sandhi import apply_yi_bu
 
 # Character-by-character traditional->simplified conversion (t2s, no word-level conversion), then hand to pypinyin: its simplified dictionary is more complete than the traditional one.
@@ -107,6 +108,8 @@ def get_pinyin(text: List[str]) -> List[List[Dict[str, str]]]:
         fix_zhong_noun(page, page_zy)
         apply_tiao_adjust(page, page_zy)
         apply_dao_fall(page, page_zy)
+        apply_jue_sleep(page, page_zy)
+        apply_jiao_teach(page, page_zy)
         apply_measure_ge(page, page_zy)
         apply_shu_verb(page, page_zy)
         apply_bei_carry(page, page_zy)

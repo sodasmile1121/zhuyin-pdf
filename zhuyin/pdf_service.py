@@ -27,10 +27,14 @@ def clean_text(text: str) -> str:
     text = ''.join(c if c in KEEP_FULLWIDTH else unicodedata.normalize('NFKC', c) for c in text)
 
     def _space(m):
-        # Keep a single space only between alphanumerics (e.g. Hello world); remove all other whitespace
+        # Keep a single space between alphanumerics (Hello world), and between a word or number and Chinese (apple 蘋果,
+        # 有 3 個: review 2026-12-28); remove all other whitespace
         before = text_[m.start() - 1] if m.start() > 0 else ''
         after = text_[m.end()] if m.end() < len(text_) else ''
-        return ' ' if (before.isascii() and before.isalnum() and after.isascii() and after.isalnum()) else ''
+        latin = lambda c: c.isascii() and c.isalnum()
+        han = lambda c: '\u3400' <= c <= '\u9fff'
+        keep = (latin(before) and latin(after)) or (latin(before) and han(after)) or (han(before) and latin(after))
+        return ' ' if keep else ''
 
     text_ = text
     return re.sub(r'[^\S\u3000]+', _space, text)        # ideographic spaces are content (blanks), not layout

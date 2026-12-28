@@ -129,7 +129,8 @@ def test_worksheet_blanks_and_symbols_survive_cleaning():
     assert clean_text("樹葉變成（　　　）色。") == "樹葉變成（　　　）色。"     # the blank to write in stays
     assert clean_text("藏在＿＿＿＿裡") == "藏在＿＿＿＿裡"
     assert clean_text("① 考了½") == "①考了½" and clean_text("25℃") == "25℃"
-    assert clean_text("Hello   world  你好") == "Hello world你好"
+    assert clean_text("Hello   world  你好") == "Hello world 你好"        # a word and Chinese keep their space (review 2026-12-28)
+    assert clean_text("apple 蘋果") == "apple 蘋果" and clean_text("中 文") == "中文"
 
 
 def test_two_columns_are_read_one_after_the_other():
@@ -262,3 +263,17 @@ def test_drop_cap_and_columns_under_a_title():
     body = "".join(texts[2:])
     assert body.startswith("繪本發源於十九世紀的英國。當時有一位優秀的雕刻師父")
     assert body.index("物色三位插畫家") < body.index("物，並且在推出後")      # the left column is read first
+
+
+def test_one_sentence_a_line_stays_apart():
+    """A block whose lines stop short of its right edge (one sentence a line) is not joined into one paragraph."""
+    from zhuyin.document_extractor import _text_blocks
+    doc = fitz.open()
+    p = doc.new_page()
+    tw = fitz.TextWriter(p.rect)
+    font = fitz.Font("china-t")
+    for k, line in enumerate(["今天天氣很好，我們一起去公園散步吧。", "小狗跑得好快。", "小鳥在唱歌。"]):
+        tw.append((60, 100 + k * 24), line, font=font, fontsize=16)
+    tw.write_text(p)
+    texts = [b.text for b in _text_blocks(p)]
+    assert "小狗跑得好快。" in texts and "小鳥在唱歌。" in texts

@@ -49,3 +49,18 @@ class ExamReadingsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewListReadingsTest(unittest.TestCase):
+    """Two sentences from a review of the site (2026-12-28): kept here so a later dictionary change can't break them."""
+
+    def test_jue_of_sleep(self):
+        self.assertEqual(readings("睡了一個好覺")[-1], "ㄐㄧㄠˋ")
+        self.assertEqual(readings("睡懶覺")[-1], "ㄐㄧㄠˋ")
+        self.assertEqual(readings("覺得")[0], "ㄐㄩㄝˊ")
+
+    def test_jiao_teach(self):
+        self.assertEqual(readings("老師教我寫字")[2], "ㄐㄧㄠ")
+        self.assertEqual(readings("教書")[0], "ㄐㄧㄠ")
+        self.assertEqual(readings("教育")[0], "ㄐㄧㄠˋ")
+        self.assertEqual(readings("教室")[0], "ㄐㄧㄠˋ")

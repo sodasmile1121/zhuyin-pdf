@@ -29,7 +29,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 
 /* Card */
 .card { background: #fff; border: 1px solid var(--green); border-radius: 16px; padding: 24px; display: grid; gap: 18px; position: relative;
-        grid-template-areas: "upload" "pages" "side" "go" "out"; }
+        grid-template-areas: "upload" "pages" "go" "out" "side"; }   /* phones: the convert button right under the file (review 2026-12-28) */
 .card > .drop { grid-area: upload; } .a-pages { grid-area: pages; display: grid; gap: 10px; } .a-right { grid-area: side; display: grid; gap: 18px; }
 .card > .go-wrap { grid-area: go; } .a-out { grid-area: out; display: grid; gap: 18px; }
 .a-out:not(:has(> :not([hidden]))) { display: none; }       /* nothing to say yet: take no room */
@@ -91,6 +91,7 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
   .a-preview .pv-stage { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; }
   .a-preview .pv-img { flex: 1 1 0; height: 0; min-height: 0; width: 100%; object-fit: contain; background: none; box-shadow: none; }
   .a-preview .pv-note { flex: none; }
+  .a-preview.idle .pv-example { flex: 1 1 0; height: 0; min-height: 0; width: 100%; max-width: none; object-fit: contain; margin: 0; }   /* as tall as the room allows */
   .a-settings { flex: none; gap: 16px; }
   .a-settings .modes { height: 56px; }
   .a-nums { height: 68px; align-content: end; }
@@ -107,7 +108,8 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
    left under the logo; the upload box and the preview take the spare room (a result later shortens only the upload box) */
 @media (min-width: 900px) and (min-height: 600px) {
   main { min-height: 100vh; display: flex; flex-direction: column; padding: 30px 18px 10px; max-width: 1080px; }   /* min: a page that can't fit (rare) scrolls instead of overlapping */
-  .head { flex: none; margin-bottom: 26px; }                  /* room around the logo, so the card doesn't crowd it */
+  .head { flex: none; margin-bottom: 16px; }                  /* room around the logo and its line, so the card doesn't crowd it */
+  .tagline { margin-top: 4px; font-size: .95rem; }
   .logo-in { font-size: 2.2rem; padding: 8px 22px 10px; }
   .card { flex: 1 0 0; min-height: min-content; padding: 20px 32px; grid-template-rows: minmax(100px, 1fr) auto auto auto; }
   .card::before { top: 20px; bottom: 20px; }
@@ -161,6 +163,15 @@ h1.logo { border-radius: 14px; display: inline-block; margin: 0; padding: 4px; b
 .pv-note.bad { color: var(--red); }
 /* the preview can be enlarged: a click opens it over the page, as wide as the window allows, scrolled to read */
 .pv-img:not([hidden]) { cursor: zoom-in; }
+/* below the desktop layout the feedback button sits at the foot of the page instead of floating over the preview */
+@media (max-width: 899px) { body .fb-fab { position: static; display: flex; margin: 18px auto 24px; width: max-content; } }
+/* under the logo: what the site does, in one line (review 2026-12-28) */
+.tagline { margin: 6px 0 0; text-align: center; font-size: 1rem; color: var(--muted); letter-spacing: .02em; }
+/* before a file is chosen, the empty right page shows what a conversion looks like (our own picture book) */
+.pv-example { display: none; }
+.a-preview.idle .pv-example { display: block; width: 100%; max-width: 460px; height: auto; margin: 0 auto 8px; border-radius: 8px; }
+.result-stale { margin: 0 0 6px; padding: 10px 12px; border-radius: 10px; background: var(--amber-soft); border: 1px solid var(--amber-line); color: var(--ink); font-weight: 600; text-align: center; }
+.result-stale[hidden], #download[hidden] { display: none; }
 .a-nums .opt-grid[hidden], .opt-grid[hidden] { display: none; }
 /* the note in place of the numbers: as tall as the convert button beside it, centred both ways */
 #inline-msg:not([hidden]) { margin: 0; min-height: 68px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; line-height: 1.6; }

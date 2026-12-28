@@ -13,6 +13,7 @@ __UMAMI__
   <main>
     <header class="head">
       <h1 class="logo" aria-label="注音 PDF"><span class="logo-in" aria-hidden="true">注<span class="zy"><span class="zy-col"><i>ㄓ</i><i>ㄨ</i></span><span class="zy-t">ˋ</span></span>音<span class="zy"><span class="zy-col"><i>ㄧ</i><i>ㄣ</i></span></span> PDF</span></h1>
+      <p class="tagline">上傳 PDF，自動加上注音<span class="tag-sep" aria-hidden="true">・</span>免費、不用註冊</p>
     </header>
 
     <section class="card" aria-label="轉換">
@@ -41,7 +42,7 @@ __UMAMI__
         <div class="a-preview idle" id="pv-pane" aria-label="預覽">
           <p class="field-label pv-title">預覽</p>
           <div class="pv-frame">
-            <div class="pv-stage"><img id="pv-img" class="pv-img" alt="預覽（點一下放大）" title="點一下放大" tabindex="0" role="button" hidden><span class="pv-zoom-hint" aria-hidden="true">點圖放大</span><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p><div id="pv-wait" class="pv-wait" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="pv-wait-text">產生預覽中⋯</span></div></div>
+            <div class="pv-stage"><img class="pv-example" src="/static/example.jpg" width="920" height="470" alt="範例：左邊是原本的繪本 PDF，右邊是加上注音後"><img id="pv-img" class="pv-img" alt="預覽（點一下放大）" title="點一下放大" tabindex="0" role="button" hidden><span class="pv-zoom-hint" aria-hidden="true">點圖放大</span><p id="pv-note" class="pv-note">選好 PDF 後，這裡會顯示轉換後的樣子</p><div id="pv-wait" class="pv-wait" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="pv-wait-text">產生預覽中⋯</span></div></div>
             <div class="pv-bar">
               <div class="pv-nav">
                 <button type="button" id="pv-prev" class="pv-btn" aria-label="上一頁">‹</button>
@@ -99,6 +100,7 @@ __UMAMI__
 
       <div id="result" class="result" hidden>
         <a id="download" class="btn btn-download" href="#" download>下載注音版 PDF</a>
+        <p id="result-stale" class="result-stale" role="status" hidden>設定改過了，請再按一次「轉換成注音版」，下載的才會是新的版本</p>
         <p id="result-text" class="result-text"></p>
         <p id="result-note" class="result-note" hidden></p>
         <p class="result-warn">破音字可能有少數錯誤，請家長或老師確認</p>

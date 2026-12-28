@@ -146,3 +146,22 @@ def apply_dao_fall(page: str, chars_zy: List[str]) -> None:
             chars_zy[i] = "ㄉㄠˇ"
         elif not pouring and (nxt == "在" or (nxt == "了" and _at_clause_end(page, i + 2))):
             chars_zy[i] = "ㄉㄠˇ"
+
+
+# ---- 覺 of sleep (睡個好覺, 睡懶覺) is ㄐㄧㄠˋ; 教 "to teach" before the people taught (教我, 教大家) is ㄐㄧㄠ ----
+# (review list 2026-12-28, approved by the author; MOE: 覺 ㄐㄧㄠˋ "a sleep", 教 ㄐㄧㄠ "to teach, to make someone")
+JUE_SLEEP_BEFORE = set("好懶")
+JIAO_PEOPLE = ("我", "你", "妳", "他", "她", "牠", "大家", "小朋友", "學生", "同學", "孩子", "小孩", "書")
+
+
+def apply_jue_sleep(page: str, chars_zy: List[str]) -> None:
+    for i, c in enumerate(page):
+        if c == "覺" and i > 0 and page[i - 1] in JUE_SLEEP_BEFORE and chars_zy[i] == "ㄐㄩㄝˊ" \
+                and page[i + 1:i + 2] != "得":
+            chars_zy[i] = "ㄐㄧㄠˋ"
+
+
+def apply_jiao_teach(page: str, chars_zy: List[str]) -> None:
+    for i, c in enumerate(page):
+        if c == "教" and chars_zy[i] == "ㄐㄧㄠˋ" and page[i + 1:].startswith(JIAO_PEOPLE):
+            chars_zy[i] = "ㄐㄧㄠ"
