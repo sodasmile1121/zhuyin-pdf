@@ -514,7 +514,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 # A page that is only a picture: in a real conversion it is copied into the output as it is, so show it as it is
                 # (a page with neither text nor pictures is skipped by a real conversion: say so instead of showing a blank sheet)
                 with fitz.open(in_path) as src:
-                    if not src[0].get_images():
+                    if not src[0].get_images() and e.code != "inline_too_tight":
                         return _error("blank_page", "這一頁沒有內容，轉換時會略過", 422)
                     jpg = src[0].get_pixmap(dpi=PREVIEW_DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
                 return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Output-Pages": "1", "X-Image-Only": "1", **keep})

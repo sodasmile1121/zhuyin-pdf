@@ -245,6 +245,21 @@ class TestRateLimit(ApiTest):
         r = self.post(make_pdf(1), client=client)
         self.assertEqual((r.status_code, self.error_code(r)), (429, "rate_limited"))
 
+    def test_inline_text_too_tight_says_so_and_spends_no_quota(self):
+        doc = fitz.open()
+        page = doc.new_page()
+        for i, c in enumerate("小熊撐著一把又大又紅的雨傘慢慢地走回家"):
+            page.insert_text((72 + i * 5, 100), c, fontname="china-t", fontsize=14)   # 14 pt characters 5 pt apart
+        tight = doc.tobytes()
+        doc.close()
+        s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_per_ip=1, daily_limit_global=1)
+        client = TestClient(create_app(s))
+        for _ in range(2):
+            r = client.post("/api/convert?mode=inline", content=tight, headers=PDF)
+            self.assertEqual((r.status_code, self.error_code(r)), (422, "inline_too_tight"))
+            self.assertIn("原頁大字", r.json()["error"]["message"])
+        self.assertEqual(client.post("/api/convert?mode=keep", content=tight, headers=PDF).status_code, 200)
+
     def test_global_limit(self):
         s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_global=1)
         client = TestClient(create_app(s))

@@ -58,8 +58,9 @@ def _ink(c: str) -> tuple:
 STYLE: Dict[int, tuple] = {}   # id of a character's tuple -> (its colour 0-1 RGB, bold); filled while a page is read
 
 
-def _pdf_groups(page) -> List[List[list]]:
-    """Paragraphs of the page's horizontal text: [[line, ...], ...], a line being [(char, rect, size, baseline y), ...]."""
+def _pdf_groups(page, skip: dict = None) -> List[List[list]]:
+    """Paragraphs of the page's horizontal text: [[line, ...], ...], a line being [(char, rect, size, baseline y), ...].
+    skip: counts paragraphs left out because they already carry zhuyin (for the log when a file gets none)."""
     groups = []
     for b in page_text(page, "rawdict")["blocks"]:
         if b.get("type") != 0:
@@ -82,6 +83,8 @@ def _pdf_groups(page) -> List[List[list]]:
         han = [i for i, c in enumerate(text) if HAN.match(c)]
         if lines and not (han and sum(1 for i in han if i + 1 < len(text) and ZY.match(text[i + 1])) >= 0.5 * len(han)):
             groups.append(lines)                          # (text that already carries zhuyin is left as it is)
+        elif lines and skip is not None:
+            skip["zhuyin"] += 1
     return groups
 
 
@@ -238,6 +241,9 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
         selected = parse_page_selection(pages, len(doc))
         info.update(selected=selected, total_pages=len(doc))
         found_text = False
+        # why paragraphs got no zhuyin: counts only, logged when the whole file gets none (2026-12-29: a file that 原頁大字
+        # converted came back from 字旁注音 as "no text", and nothing said why)
+        skip = {"tight": 0, "zhuyin": 0, "mismatch": 0, "no_han": 0, "pages_without_text": 0}
         for k, no in enumerate(selected):
             tick("write", k, len(selected))
             page = doc[no - 1]
@@ -251,7 +257,9 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 groups, paper_of, marks_of = _scan_groups(scan, page)
                 info["regions"] += scan.kept_regions
             else:
-                groups, paper_of = _pdf_groups(page), {}
+                groups, paper_of = _pdf_groups(page, skip), {}
+            if not groups:
+                skip["pages_without_text"] += 1
             jobs = []                                      # (char tuple, new size, zhuyin; "" for a character without zhuyin)
             has_zy = False
             stamps = []                                    # (piece of the scan, the smaller place it goes to)
@@ -265,10 +273,14 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 text = "".join(c for ln in lines for c, *_ in ln)
                 readings = annotate(text)
                 if len(readings) != len(text):
+                    skip["mismatch"] += 1
                     continue
+                if not any(HAN.match(c) for c in text):
+                    skip["no_han"] += 1
                 sz = own[gi][0]
                 if own[gi][1] < MIN_SCALE:                 # set too tight for any zhuyin (tiny print): left as it is
                     info["regions"] += 1
+                    skip["tight"] += 1
                     continue
                 f = min(fg for sg, fg in own if abs(sg - sz) <= 0.12 * sz and fg >= MIN_SCALE)
                 for m in (marks_of[gi] if gi < len(marks_of) else []):
@@ -285,6 +297,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                             local[id(ch)] = min(f, room / (ratio * ch[2]))
                 if any(v < MIN_SCALE for v in local.values()):
                     info["regions"] += 1
+                    skip["tight"] += 1
                     continue
                 # the distance between the paragraph's lines (a single line: one and a half of its size): the zhuyin, kept
                 # readable beside a small character, must not reach the line above or below
@@ -372,7 +385,9 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 q.show_pdf_page(target, doc, no - 1, clip=m)
             info["counts"].append(1)
         if not found_text:
-            raise ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
+            e = ScannedPdfError("這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
+            e.skipped = skip
+            raise e
     out.save(out_path, garbage=3, deflate=True)
     tick("write", len(selected), len(selected))
     return info

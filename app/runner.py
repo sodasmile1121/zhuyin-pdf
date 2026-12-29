@@ -21,6 +21,8 @@ SCAN_ERRORS = {
     "ocr_failed": ("掃描檔的文字辨識暫時失敗了，請稍後再試", 503),
     "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上或已經有注音，目前沒辦法加注音", 422),
     "scanned_pdf": ("這份 PDF 沒有找到可以加注音的文字（可能是純圖片）", 422),
+    # 字旁注音 found text but every paragraph was set too tight for zhuyin beside its characters
+    "inline_too_tight": ("這份 PDF 的字排得太密，字旁放不下注音，請改用「原頁大字」", 422),
 }
 REFUND_CODES = {"scanned_pdf"} | set(SCAN_ERRORS)       # not a real conversion: the daily quota is given back
 
@@ -121,13 +123,17 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             conn.send(("ocr_used", 0))
         try:
             result = convert_pdf(in_path, out_path, pages, options, mode, progress, scans)
-        except ScannedPdfError:
-            code = ("scan_needs_keep" if mode == "reflow" and ocr is not None and _has_scans(in_path, selected) else
+        except ScannedPdfError as e:
+            skipped = getattr(e, "skipped", None)
+            if skipped and any(v for k, v in skipped.items() if k != "pages_without_text"):
+                _log_inline_nothing(skipped, len(selected))
+            code = ("inline_too_tight" if skipped and skipped["tight"] else
+                    "scan_needs_keep" if mode == "reflow" and ocr is not None and _has_scans(in_path, selected) else
                     "scan_no_plain_text" if ocr_info["found"] else
                     "ocr_quota" if ocr_info["over_budget"] else
                     "ocr_failed" if ocr_info["failed"] else
                     "scanned_pdf")
-            message = SCAN_ERRORS[code][0] if ocr is not None else "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔"
+            message = SCAN_ERRORS[code][0] if ocr is not None or code == "inline_too_tight" else "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔"
             conn.send(("error", code, message, {}))
             return
         result["notes"]["ocr_over_budget"] = ocr_info["over_budget"]
@@ -171,6 +177,15 @@ def _recv(parent, proc, deadline: float, cancel=None):
     if msg[0] == "error":
         raise ConvertError(msg[1], msg[2], _STATUS.get(msg[1], 400), msg[3])
     return msg
+
+
+def _log_inline_nothing(skipped: dict, pages: int) -> None:
+    """Why 字旁注音 put zhuyin nowhere in a file: how many paragraphs were skipped for each reason. Counts only."""
+    try:
+        from app.log import log_event
+        log_event("WARNING", event="inline_nothing", pages=pages, **{f"skipped_{k}": v for k, v in skipped.items()})
+    except Exception:
+        pass
 
 
 def _log_crash(e: BaseException, mode: str) -> None:
