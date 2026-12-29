@@ -15,7 +15,7 @@ class Settings:
     convert_timeout_sec: float = field(default_factory=lambda: float(os.environ.get("ZHUYIN_CONVERT_TIMEOUT_SEC", 90)))
     validate_timeout_sec: float = 20.0
     concurrency: int = field(default_factory=lambda: _int("ZHUYIN_CONCURRENCY", 2))
-    busy_wait_sec: float = 5.0                       # When all conversion slots are busy, wait at most this long, then answer 503
+    busy_wait_sec: float = 30.0                      # When all conversion slots are busy, wait at most this long, then answer 503 (5 s turned users away on the first busy day, 2026-12-29)
     result_ttl_hours: int = field(default_factory=lambda: _int("ZHUYIN_RESULT_TTL_HOURS", 24))
     storage_dir: str = field(default_factory=lambda: os.environ.get(
         "ZHUYIN_STORAGE_DIR", os.path.join(tempfile.gettempdir(), "zhuyin_results")))
