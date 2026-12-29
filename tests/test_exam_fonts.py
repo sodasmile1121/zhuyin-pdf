@@ -70,3 +70,20 @@ class InlineLeavesZhuyinFontText(unittest.TestCase):
             self.assertTrue(others, "the rest of the line is drawn again with zhuyin")
             self.assertTrue(kept, "the question's glyph must stay")
             self.assertFalse(redrawn, "the answer must not be printed")
+
+
+class ScannedTests(unittest.TestCase):
+    def test_a_mark_with_no_width_is_not_cut_out(self):
+        from zhuyin.inline_layout import _unread_marks
+        ln = {"char_h": 12, "bbox": (100, 100, 200, 112),
+              "cover": [(150, 98, 150, 114), (160, 98, 158, 114), (170, 98, 176, 114)]}   # none, reversed, a real one
+        self.assertEqual([round(m.x0) for m in _unread_marks(ln)], [170])
+
+    def test_patches_go_in_as_one_picture(self):
+        from zhuyin.overlay_layout import _cover
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), "一二三", fontname="china-t", fontsize=14)
+        erase = [(fitz.Rect(72 + 15 * i, 86, 86 + 15 * i, 102), (1, 1, 1)) for i in range(200)]
+        _cover(page, erase)
+        self.assertEqual(len(page.get_images()), 1)

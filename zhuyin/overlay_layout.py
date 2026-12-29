@@ -289,11 +289,14 @@ PATCH_DPI = 100
 
 def _cover(page, erase: list) -> None:
     """Cover text that is part of a scan: each rect is filled with what lies just above and just below it, blended from top
-    to bottom (yellowed paper and uneven light change colour across a page; one flat colour would show as a box)."""
-    from PIL import Image
+    to bottom (yellowed paper and uneven light change colour across a page; one flat colour would show as a box).
+    The patches are put on one transparent layer, inserted once: an image inserted on its own makes PyMuPDF look at every
+    image already on the page, so a scanned test with two thousand characters took a minute and a half (2026-12-29)."""
+    from PIL import Image, ImageChops
     k = PATCH_DPI / 72.0
     pix = page.get_pixmap(dpi=PATCH_DPI, alpha=False)
     im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    layer, used = None, None
     for rect, colour in erase:
         x0, x1 = max(0, int(rect.x0 * k)), min(im.width, int(rect.x1 * k) + 1)
         y0, y1 = max(0, int(rect.y0 * k)), min(im.height, int(rect.y1 * k) + 1)
@@ -307,7 +310,6 @@ def _cover(page, erase: list) -> None:
             strips = [im.crop((x0, r, x1, r + 1)) for r in rows]
             out = strips[0]
             for st in strips[1:]:
-                from PIL import ImageChops
                 out = ImageChops.lighter(out, st)
             return out
         top, bottom = edge(range(y0 - 4, y0 - 1)), edge(range(y1 + 1, y1 + 4))
@@ -316,9 +318,24 @@ def _cover(page, erase: list) -> None:
         h = y1 - y0
         mask = Image.linear_gradient("L").resize((x1 - x0, h))
         patch = Image.composite(bottom.resize((x1 - x0, h)), top.resize((x1 - x0, h)), mask)
-        buf = io.BytesIO()
-        patch.save(buf, "JPEG", quality=90)
-        page.insert_image(fitz.Rect(x0 / k, y0 / k, x1 / k, y1 / k), stream=buf.getvalue(), overlay=True)
+        if layer is None:
+            # transparent, but with the page's own colours: where the picture is smoothed at a patch's edge it blends
+            # with them (transparent black there left a grey outline round every patch)
+            layer = im.convert("RGBA")
+            layer.putalpha(0)
+            used = [im.width, im.height, 0, 0]
+        layer.paste(patch.convert("RGBA"), (x0, y0))
+        used = [min(used[0], x0), min(used[1], y0), max(used[2], x1), max(used[3], y1)]
+    if layer is None:
+        return
+    part = layer.crop(tuple(used))                         # only the part of the page with patches on it
+    # colours and mask go in apart: given one picture with transparency, PyMuPDF makes the transparent part black, and
+    # the smoothing at each patch's edge then showed as a grey outline
+    rgb, mask = io.BytesIO(), io.BytesIO()
+    part.convert("RGB").save(rgb, "JPEG", quality=90)
+    part.getchannel("A").save(mask, "PNG")
+    page.insert_image(fitz.Rect(used[0] / k, used[1] / k, used[2] / k, used[3] / k), stream=rgb.getvalue(),
+                      mask=mask.getvalue(), overlay=True)
 
 
 def _looks_blank(page) -> bool:

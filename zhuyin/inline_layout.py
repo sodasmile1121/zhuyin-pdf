@@ -144,7 +144,8 @@ def _unread_marks(ln: dict) -> list:
     """Marks of the line the service did not read (a 「）。」 left out, a closing quote missed): they can't be drawn again as
     text, so their piece of the scan is made smaller in its place instead. A blank's line is no such mark."""
     h = ln["char_h"]
-    out = [fitz.Rect(r) for r in ln.get("cover", []) if fitz.Rect(r).height > 4 and fitz.Rect(r).width < 3 * h]
+    # (a piece with no width, or a reversed one, can't be cut out: a scanned test crashed on one, 2026-12-29)
+    out = [fitz.Rect(r) for r in ln.get("cover", []) if fitz.Rect(r).height > 4 and 0.5 < fitz.Rect(r).width < 3 * h]
     if ln.get("reach"):
         x1 = ln["bbox"][2]
         out.append(fitz.Rect(x1, ln["bbox"][1] - 1, x1 + ln["reach"] * h * 1.1, ln["bbox"][3] + 1))
@@ -440,6 +441,9 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             q.show_pdf_page(q.rect, bg, 0)
             q.show_pdf_page(q.rect, overlay, 0)
             for m, target in stamps:                       # unread marks, made smaller in their place
+                m = m & doc[no - 1].rect
+                if m.is_empty or target.is_empty or not m.is_valid or not target.is_valid:
+                    continue
                 q.show_pdf_page(target, doc, no - 1, clip=m)
             info["counts"].append(1)
         if not found_text:

@@ -672,7 +672,15 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
     big_ink = diff.point(lambda v: 1 if v > INK_LEVEL else 0).tobytes()
     bw, bh, bk = big.width, big.height, 2 * LAYOUT_DPI / 72.0
 
+    known = {}                         # template() of a line already looked at: the pairing below asks again and again
+
     def template(ln) -> bool:
+        key = (tuple(ln["bbox"]), ln["char_h"])
+        if key not in known:
+            known[key] = _template(ln)
+        return known[key]
+
+    def _template(ln) -> bool:
         """Characters that sit on an answer line which runs on past them (「＿＿愈＿＿」), unlike a label beside its blank."""
         x0, y0, x1, y1 = ln["bbox"]
         hh = ln["char_h"]
