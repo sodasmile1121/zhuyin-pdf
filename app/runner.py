@@ -137,7 +137,8 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
         conn.send(("error", e.code, str(e), e.details))
     except ScannedPdfError as e:
         conn.send(("error", "scanned_pdf", str(e), {}))
-    except BaseException:
+    except BaseException as e:
+        _log_crash(e, mode)
         conn.send(("error", "server_error", "轉換時發生了預期之外的錯誤，請稍後再試", {}))
     finally:
         conn.close()
@@ -170,6 +171,20 @@ def _recv(parent, proc, deadline: float, cancel=None):
     if msg[0] == "error":
         raise ConvertError(msg[1], msg[2], _STATUS.get(msg[1], 400), msg[3])
     return msg
+
+
+def _log_crash(e: BaseException, mode: str) -> None:
+    """Where an unexpected error happened: its type and the lines of our own code it went through. Never its message
+    (it may quote the file's text) and nothing of the file."""
+    import traceback
+    try:
+        from app.log import log_event
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        frames = [f"{os.path.relpath(f.filename, here)}:{f.lineno}:{f.name}" for f in traceback.extract_tb(e.__traceback__)
+                  if f.filename.startswith(here) and "/.venv/" not in f.filename and "site-packages" not in f.filename]
+        log_event("ERROR", event="conversion_crash", error_type=type(e).__name__, mode=mode, where=frames[-6:])
+    except Exception:
+        pass
 
 
 def run_conversion(in_path: str, out_path: str, pages: Optional[str], *, timeout: float, validate_timeout: float,

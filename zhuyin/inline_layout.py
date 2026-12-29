@@ -190,6 +190,43 @@ def _sizes(room: float, t: float, pitch: float, cell_ratio: float) -> tuple:
     return nt, z
 
 
+def _erase_runs(groups: List[List[list]], jobs: list) -> List[fitz.Rect]:
+    """What to take away from a PDF page: a thin line through the centres of each run of characters drawn again, one per
+    run instead of a dot per character (each redaction mark costs a look at all the page's marks: a page with a thousand
+    characters took a minute, 2026-12-29). A character left as it is (a blank's mark) ends the run, so it stays."""
+    todo = {id(ch) for ch, _s, _z, _zs in jobs}
+    rects, done = [], set()
+    centre = lambda q: ((q[1].x0 + q[1].x1) / 2, (q[1].y0 + q[1].y1) / 2)
+
+    def flush(run):
+        if run:
+            xs = [centre(q)[0] for q in run]
+            cy = statistics.median(centre(q)[1] for q in run)
+            rects.append(fitz.Rect(xs[0] - 0.5, cy - 0.5, xs[-1] + 0.5, cy + 0.5))
+            done.update(id(q) for q in run)
+
+    for lines in groups:
+        for ln in lines:
+            run = []
+            for ch in ln:
+                ok = id(ch) in todo
+                if ok and run:            # the run goes on only rightwards and on its own row
+                    (px, py), (x, y) = centre(run[-1]), centre(ch)
+                    ok_next = x > px and abs(y - py) < 0.3 * max(ch[2], 1)
+                    if not ok_next:
+                        flush(run); run = []
+                if ok:
+                    run.append(ch)
+                else:
+                    flush(run); run = []
+            flush(run)
+    for ch, _s, _z, _zs in jobs:          # anything not in a run (should not happen) keeps its own dot
+        if id(ch) not in done:
+            cx, cy = centre(ch)
+            rects.append(fitz.Rect(cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5))
+    return rects
+
+
 def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str], List[dict]], out_path: str,
                        options=None, progress: Callable = None, scans: dict = None) -> dict:
     tick = progress or (lambda *a: None)
@@ -289,9 +326,8 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             bg.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
             p = bg[0]
             if scan is None:
-                for (c, r, size, base), _s, _z, _zs in jobs:
-                    cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
-                    p.add_redact_annot(fitz.Rect(cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5), fill=False)
+                for rect in _erase_runs(groups, jobs):
+                    p.add_redact_annot(rect, fill=False)
                 p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
             else:
                 erase = [(fitz.Rect(ch[1]) + (-1, -1, 1, 1), paper_of.get(id(ch)) or scan.paper.get(0) or (1, 1, 1))
