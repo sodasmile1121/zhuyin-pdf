@@ -1,0 +1,72 @@
+"""Tests and worksheets from school (2026-12-29): rare characters, zhuyin fonts, vertical text."""
+import os
+import tempfile
+import unittest
+
+import fitz
+
+from zhuyin.nlp_service import get_pinyin
+from zhuyin.pdf_service import is_zhuyin_font
+from zhuyin.inline_layout import _erase_runs
+
+
+class RareSimplifiedForms(unittest.TestCase):
+    def test_characters_t2s_makes_rare_keep_their_reading_and_dont_shift_the_rest(self):
+        zy = [r.get("zy") for r in get_pinyin(["甘藷落地生根"])[0]]
+        self.assertEqual(zy, ["ㄍㄢ", "ㄕㄨˇ", "ㄌㄨㄛˋ", "ㄉㄧˋ", "ㄕㄥ", "ㄍㄣ"])
+        zy = [r.get("zy") for r in get_pinyin(["紅蟳米糕"])[0]]
+        self.assertEqual(zy, ["ㄏㄨㄥˊ", "ㄒㄩㄣˊ", "ㄇㄧˇ", "ㄍㄠ"])
+
+
+class ZhuyinFonts(unittest.TestCase):
+    def test_names(self):
+        for name in ("書法居中（注音一）", "文鼎標楷注音", "BCDJEE+BpmfZihiSans-Regular", "APFRWH+ZhuYinNREG-Md",
+                     "書法中楷（注音一".encode("utf-8").decode("latin-1")):
+            self.assertTrue(is_zhuyin_font(name), name)
+        for name in ("標楷體", "Arial Unicode MS", "NotoSansTC-Regular", "DFKaiShu-SB-Estd-BF"):
+            self.assertFalse(is_zhuyin_font(name), name)
+
+
+class EraseMarks(unittest.TestCase):
+    def ch(self, c, x0, y0, size=20):
+        return (c, fitz.Rect(x0, y0, x0 + size, y0 + size), size, y0 + 0.88 * size)
+
+    def test_a_column_is_one_mark_and_a_kept_box_is_never_touched(self):
+        col = [self.ch(c, 100, 100 + 20 * i) for i, c in enumerate("拓荒者們")]
+        groups = [[[q]] for q in col]                     # vertical text: one character a line
+        jobs = [(q, 14, "ㄊㄨㄛˋ", 3) for q in col]
+        self.assertEqual(len(_erase_runs(groups, jobs)), 1)
+        keep = [fitz.Rect(104, 138, 140, 176)]            # a zhuyin-font glyph's big box beside the column
+        marks = _erase_runs(groups, jobs, keep)
+        self.assertTrue(all(not m.intersects(k) for m in marks for k in keep))
+        self.assertTrue(all(any(m.intersects(q[1]) for m in marks) for q in col[:1] + col[3:]))
+
+
+class InlineLeavesZhuyinFontText(unittest.TestCase):
+    def test_a_question_set_in_a_zhuyin_font_stays_and_is_not_answered(self):
+        from zhuyin.pipeline import convert_pdf
+        font = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
+        if not os.path.exists(font):
+            self.skipTest("needs a second font file to stand in for a zhuyin font")
+        from unittest import mock
+        import zhuyin.inline_layout as il
+        real = il.is_zhuyin_font
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(il, "is_zhuyin_font", lambda n: "ArialUnicode" in n or real(n)):
+            doc = fitz.open()
+            page = doc.new_page()
+            page.insert_text((72, 100), "肩負神", fontname="china-t", fontsize=16)
+            page.insert_font(fontname="ZhuYinTest", fontfile=font)
+            page.insert_text((120, 100), "聖", fontname="ZhuYinTest", fontsize=16)   # stands in for 「ㄕㄥˋ」
+            page.insert_text((136, 100), "的使命", fontname="china-t", fontsize=16)
+            src, out = os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf")
+            doc.save(src)
+            convert_pdf(src, out, None, None, "inline")
+            with fitz.open(out) as o:
+                spans = [s for b in o[0].get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+            kept = [s for s in spans if "ArialUnicode" in s["font"] and "聖" in s["text"]]
+            redrawn = [s for s in spans if "ArialUnicode" not in s["font"] and "聖" in s["text"]]
+            others = [s for s in spans if "ArialUnicode" not in s["font"] and "使" in s["text"]]
+            self.assertTrue(others, "the rest of the line is drawn again with zhuyin")
+            self.assertTrue(kept, "the question's glyph must stay")
+            self.assertFalse(redrawn, "the answer must not be printed")

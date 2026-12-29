@@ -16,7 +16,7 @@ from reportlab.pdfgen import canvas
 from zhuyin.document_extractor import ScannedPdfError
 from zhuyin.overlay_layout import _cover, _looks_blank
 from zhuyin.page_selection import parse_page_selection
-from zhuyin.pdf_service import page_text
+from zhuyin.pdf_service import is_zhuyin_font, page_text
 from zhuyin.zhuyin_painter import MEDIUM, REGULAR, register_fonts
 
 import re
@@ -67,10 +67,16 @@ def _pdf_groups(page, skip: dict = None) -> List[List[list]]:
             continue
         lines = []
         for ln in b["lines"]:
+            ALL.extend(fitz.Rect(ch["bbox"]) for s in ln["spans"] for ch in s["chars"] if ch["c"].strip())
             if abs(ln["dir"][0] - 1) > 0.01 or abs(ln["dir"][1]) > 0.01:
                 continue                                  # rotated text stays as it is
             chars = []
             for s in ln["spans"]:
+                if is_zhuyin_font(s.get("font", "")):
+                    if skip is not None and s["chars"]:
+                        skip["zhuyin"] += 1
+                    KEEP.extend(fitz.Rect(ch["bbox"]) for ch in s["chars"] if ch["c"].strip())
+                    continue                                  # already zhuyin, or a 國字注音 question: stays as it is
                 rgb = fitz.sRGB_to_rgb(s.get("color", 0))
                 bold = bool(s.get("flags", 0) & 16) or "bold" in s.get("font", "").lower()
                 for ch in s["chars"]:
@@ -129,6 +135,9 @@ def _scan_groups(scan, page=None) -> tuple:
 
 
 MARKS: Dict[tuple, list] = {}
+KEEP: List[fitz.Rect] = []      # boxes of characters set in a zhuyin font on the page being read: never erased
+ALL: List[fitz.Rect] = []       # boxes of every character on the page being read (rotated text too): those not drawn again
+                                # must not be touched when the characters drawn again are taken away
 
 
 def _unread_marks(ln: dict) -> list:
@@ -193,20 +202,48 @@ def _sizes(room: float, t: float, pitch: float, cell_ratio: float) -> tuple:
     return nt, z
 
 
-def _erase_runs(groups: List[List[list]], jobs: list) -> List[fitz.Rect]:
+def _erase_runs(groups: List[List[list]], jobs: list, keep: List[fitz.Rect] = (), every: List[fitz.Rect] = ()) -> List[fitz.Rect]:
     """What to take away from a PDF page: a thin line through the centres of each run of characters drawn again, one per
     run instead of a dot per character (each redaction mark costs a look at all the page's marks: a page with a thousand
-    characters took a minute, 2026-12-29). A character left as it is (a blank's mark) ends the run, so it stays."""
+    characters took a minute, 2026-12-29). A character left as it is (a blank's mark) ends the run, so it stays.
+    A mark takes away every glyph whose box it touches, so no mark may touch a box in keep (text in a zhuyin font) or the
+    box of any character not drawn again: a run that would is marked character by character, each at a spot of its own
+    box clear of them. Characters stacked in a column (vertical text, one character a line) are joined the same way."""
     todo = {id(ch) for ch, _s, _z, _zs in jobs}
-    rects, done = [], set()
+    redrawn = {tuple(round(v, 2) for v in ch[1]) for ch, _s, _z, _zs in jobs}
+    others = [fitz.Rect(ch[1]) for lines in groups for ln in lines for ch in ln if id(ch) not in todo]
+    others += [r for r in every if tuple(round(v, 2) for v in r) not in redrawn]
+    keep = list(keep)
+    rects, done, singles = [], set(), []
     centre = lambda q: ((q[1].x0 + q[1].x1) / 2, (q[1].y0 + q[1].y1) / 2)
+    clear = lambda r, boxes: not any(r.intersects(b) for b in boxes)
+
+    def spot(q):
+        """A 1 pt mark inside the character's box touching no box to keep: the centre if it can, else the nearest free point."""
+        box = fitz.Rect(q[1])
+        cx, cy = centre(q)
+        pts = sorted(((box.x0 + box.width * i / 8, box.y0 + box.height * j / 8) for i in range(1, 8) for j in range(1, 8)),
+                     key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+        for x, y in [(cx, cy)] + pts:
+            r = fitz.Rect(x - 0.5, y - 0.5, x + 0.5, y + 0.5)
+            if clear(r, keep):
+                return r
+        return None                       # nowhere free: the character is not taken away (it is drawn again over itself)
 
     def flush(run):
-        if run:
-            xs = [centre(q)[0] for q in run]
-            cy = statistics.median(centre(q)[1] for q in run)
-            rects.append(fitz.Rect(xs[0] - 0.5, cy - 0.5, xs[-1] + 0.5, cy + 0.5))
-            done.update(id(q) for q in run)
+        if not run:
+            return
+        done.update(id(q) for q in run)
+        if len(run) == 1:
+            singles.append(run[0])
+            return
+        xs = [centre(q)[0] for q in run]
+        cy = statistics.median(centre(q)[1] for q in run)
+        r = fitz.Rect(xs[0] - 0.5, cy - 0.5, xs[-1] + 0.5, cy + 0.5)
+        if clear(r, keep) and clear(r, others):
+            rects.append(r)
+        else:
+            rects.extend(m for m in map(spot, run) if m is not None)
 
     for lines in groups:
         for ln in lines:
@@ -223,10 +260,29 @@ def _erase_runs(groups: List[List[list]], jobs: list) -> List[fitz.Rect]:
                 else:
                     flush(run); run = []
             flush(run)
-    for ch, _s, _z, _zs in jobs:          # anything not in a run (should not happen) keeps its own dot
-        if id(ch) not in done:
-            cx, cy = centre(ch)
-            rects.append(fitz.Rect(cx - 0.5, cy - 0.5, cx + 0.5, cy + 0.5))
+    singles += [ch for ch, _s, _z, _zs in jobs if id(ch) not in done]   # (should not happen)
+    # characters alone on their line: those stacked in one column are joined by a vertical line where nothing else is touched
+    singles.sort(key=lambda q: (round(centre(q)[0]), centre(q)[1]))
+    col = []
+
+    def flush_col():
+        if len(col) >= 2:
+            ys = [centre(q)[1] for q in col]
+            cx = statistics.median(centre(q)[0] for q in col)
+            r = fitz.Rect(cx - 0.5, ys[0] - 0.5, cx + 0.5, ys[-1] + 0.5)
+            if clear(r, keep) and clear(r, others):
+                rects.append(r)
+                return
+        rects.extend(m for m in map(spot, col) if m is not None)
+
+    for q in singles:
+        if col:
+            (px, py), (x, y) = centre(col[-1]), centre(q)
+            if not (abs(x - px) < 0.3 * max(q[2], 1) and 0 < y - py < 1.6 * max(q[2], 1)):
+                flush_col(); col = []
+        col.append(q)
+    if col:
+        flush_col()
     return rects
 
 
@@ -250,6 +306,8 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             scan = None
             STYLE.clear()
             MARKS.clear()
+            KEEP.clear()
+            ALL.clear()
             marks_of = []
             if scans and no in scans:
                 from zhuyin.scan_ocr import analyse_scan
@@ -339,7 +397,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             bg.insert_pdf(doc, from_page=no - 1, to_page=no - 1)
             p = bg[0]
             if scan is None:
-                for rect in _erase_runs(groups, jobs):
+                for rect in _erase_runs(groups, jobs, KEEP, ALL):
                     p.add_redact_annot(rect, fill=False)
                 p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
             else:

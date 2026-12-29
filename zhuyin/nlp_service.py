@@ -56,7 +56,9 @@ def prepare_for_pinyin(page: str) -> str:
     simplified = _t2s.convert("".join(chars))
     if len(simplified) != len(page):
         raise ValueError("character count changed after t2s; cannot align one-to-one")
-    return simplified
+    # a rare simplified form outside the basic plane (藷 -> 𫉄, 蟳 -> 𫊻) has no reading in pypinyin: keep the original
+    # (2026-12-29: a dropped reading shifted every later one and the conversion crashed)
+    return "".join(o if ord(c) > 0xFFFF else c for o, c in zip(chars, simplified))
 
 
 def apply_fixed_readings(page: str, chars_zy: List[str]) -> None:
@@ -86,7 +88,12 @@ def apply_taiwan_readings(page: str, chars_zy: List[str]) -> None:
 def get_pinyin(text: List[str]) -> List[List[Dict[str, str]]]:
     total_res = []
     for page in text:
-        zy = pinyin(prepare_for_pinyin(page), style=Style.BOPOMOFO, errors='ignore')
+        prepared = prepare_for_pinyin(page)
+        zy = pinyin(prepared, style=Style.BOPOMOFO, errors='ignore')
+        if len(zy) != sum(1 for c in page if 0x4E00 <= ord(c) <= 0x9FFF):
+            # a character pypinyin can't read would shift every later reading: read them one by one instead
+            zy = [(pinyin(p, style=Style.BOPOMOFO, errors='ignore') or [[""]])[0] for c, p in zip(page, prepared)
+                  if 0x4E00 <= ord(c) <= 0x9FFF]
         char_idx, zy_idx = 0, 0
         page_zy = []
         while char_idx < len(page):

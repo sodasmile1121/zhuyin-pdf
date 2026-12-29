@@ -28,6 +28,20 @@ def _odd(raw: dict) -> int:
                if c["c"] == "\ufffd" or "\ue000" <= c["c"] <= "\uf8ff")
 
 
+ZHUYIN_FONT_MARKS = ("注音", "ZhuYin", "Zhuyin", "zhuyin", "Bpmf", "BPMF", "bpmf", "Bopomofo")
+
+
+def is_zhuyin_font(name: str) -> bool:
+    """A font that draws zhuyin with each character, or only the zhuyin (a 國字注音 question: the text layer holds the
+    answer, 「聖」, the page shows 「ㄕㄥˋ」). Text in such a font is left as it is (2026-12-29: 字旁注音 printed the answers of
+    a test's 國字注音 questions). Names often come as UTF-8 read as Latin-1."""
+    try:
+        name = name.encode("latin-1").decode("utf-8")
+    except (UnicodeError, AttributeError):
+        pass
+    return any(m in (name or "") for m in ZHUYIN_FONT_MARKS)
+
+
 def page_text(page, kind: str = "dict") -> dict:
     """page.get_text("dict" or "rawdict"), except on a page where the /ActualText tags pile characters up on one spot
     (2026-12-28: a Word export left half of some lines without zhuyin): there the glyphs are read one by one instead,

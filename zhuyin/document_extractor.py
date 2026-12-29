@@ -19,7 +19,7 @@ from typing import List, Optional, Sequence
 import fitz
 
 from zhuyin.page_selection import parse_page_selection
-from zhuyin.pdf_service import clean_text, page_text
+from zhuyin.pdf_service import clean_text, is_zhuyin_font, page_text
 
 
 class ScannedPdfError(ValueError):
@@ -34,6 +34,7 @@ class TextBlock:
     bbox: tuple = (0, 0, 0, 0)
     vertical: bool = False  # every line in the block has a single character (vertical text)
     rotated: bool = False   # text direction is not horizontal (rotated text)
+    zhuyin_font: bool = False  # some of it is set in a zhuyin font (already has zhuyin, or is a 國字注音 question): left as it is
     column: tuple = None    # (x0, x1) limits of its text column when the page has two columns; None: no columns (x0 / x1 may be None)
     lines: int = 1          # lines it counts as when looking for columns (a scanned paragraph: its lines; a PDF block: 1)
 
@@ -116,9 +117,10 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             per_line = [len(clean_text("".join(s["text"] for s in l["spans"]))) for l in group]
             vertical = len(group) >= 2 and max(per_line) <= 1
             rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
+            zy_font = any(is_zhuyin_font(s.get("font", "")) and s["text"].strip() for s in spans)
             bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                                      max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group))
-            blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated,
+            blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated, zhuyin_font=zy_font,
                                     lines=len(group) if data is not None else 1))
     return _drop_duplicate_blocks(blocks)
 
@@ -246,7 +248,10 @@ def _merge_char_blocks(blocks: List[TextBlock]):
     rotated = [b for b in blocks if b.rotated]
     for b in rotated:
         fallback.append(("旋轉文字", [b], None))
-    normal = [b for b in blocks if not b.rotated]
+    for b in blocks:
+        if b.zhuyin_font and not b.rotated:
+            fallback.append(("注音字型", [b], None))
+    normal = [b for b in blocks if not (b.rotated or b.zhuyin_font)]
     small = [b for b in normal if b.vertical or len(b.text) <= 2]
     rest = [b for b in normal if not (b.vertical or len(b.text) <= 2)]
     cx = lambda b: (b.bbox[0] + b.bbox[2]) / 2

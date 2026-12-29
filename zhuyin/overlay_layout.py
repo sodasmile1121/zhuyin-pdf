@@ -17,7 +17,7 @@ from reportlab.pdfgen import canvas
 
 from zhuyin.document_extractor import (ScannedPdfError, TextBlock, _align, _bordered_table_cells, _merge_char_blocks, _ordered_paragraphs,
                                        _text_blocks)
-from zhuyin.pdf_service import clean_text, page_text
+from zhuyin.pdf_service import clean_text, is_zhuyin_font, page_text
 from zhuyin.layout import LINE_HEIGHT_ANNOTATED, LINE_HEIGHT_PLAIN, SIZE_RATIO_MAX, SIZE_RATIO_MIN, HEADING_MAX_PT, LayoutOptions, Typesetter
 from zhuyin.page_selection import parse_page_selection
 from zhuyin.zhuyin_painter import REGULAR, register_fonts
@@ -206,12 +206,17 @@ TABLE_MIN_SCALE = 0.5      # text in a table cell may shrink to half its size to
 def _cell_texts(page, grid: list, scan=None) -> list:
     """The text of each cell of each table: [(table rect, [{"cell", "text", "size", "src", "rects", "paper"}])].
     src: where the text stood (its position in the cell is kept); rects: what to cover; paper: the colour around it (scans)."""
+    zy_marks = []                                                # where text in a zhuyin font is: its cell stays as it is
     if scan is None:
         lines = []
         for b in page_text(page)["blocks"]:
             for l in b.get("lines", []):
                 if abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0:
                     continue                                     # rotated text stays as it is
+                if any(is_zhuyin_font(sp.get("font", "")) and sp["text"].strip() for sp in l["spans"]):
+                    r = fitz.Rect(l["bbox"])
+                    zy_marks.append(fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))
+                    continue
                 text = "".join(sp["text"] for sp in l["spans"])
                 if text.strip(" \u3000"):
                     lines.append((fitz.Rect(l["bbox"]), text, max(sp["size"] for sp in l["spans"]), None))
@@ -224,6 +229,8 @@ def _cell_texts(page, grid: list, scan=None) -> list:
         items = []
         for c in cells:
             cell = fitz.Rect(c)
+            if any(cell.contains(p) for p in zy_marks):
+                continue
             mine = sorted((l for l in lines if cell.contains(centre(l[0]))), key=lambda l: (round(l[0].y0 / 3), l[0].x0))
             text = clean_text("".join(t for _r, t, _s, _p in mine)).strip(" \u3000")
             if not text:
