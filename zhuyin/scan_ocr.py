@@ -660,7 +660,13 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
         else:
             out.obstacles.append(r)
 
-    in_table = lambda ln: any(t.contains(centre(ln)) for t in out.tables)
+    in_known = {}                      # asked again and again below (a test full of tables: 77 s a page), so remembered
+
+    def in_table(ln) -> bool:
+        key = tuple(ln["bbox"])
+        if key not in in_known:
+            in_known[key] = any(t.contains(centre(ln)) for t in out.tables)
+        return in_known[key]
     # answer lines: a fill-in template (「＿＿愈＿＿愈＿＿。」: blanks in the text, a line along its foot) was drawn to fit its
     # characters at their own size; written bigger with zhuyin they would no longer sit on it, so it stays as it is
     # (found among the pieces before they were grouped: a blank's line touches specks and strokes it would be grouped with)
@@ -733,6 +739,14 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
               for i in (y * w + x,)]
     out.picture_page = bool(border) and sum(solid[i] for i in border) / len(border) >= PICTURE_PAGE_EDGE
 
+    stray_pieces, line_boxes = [], {}
+
+    def hits_other(ln, r) -> bool:
+        """r touches a line other than ln (the lines' boxes made once per list of lines, not for every mark looked at)."""
+        if line_boxes.get("of") is not lines or line_boxes.get("n") != len(lines):
+            line_boxes.update({"of": lines, "n": len(lines), "boxes": [(o, fitz.Rect(o["bbox"])) for o in lines]})
+        return any(o is not ln and b.intersects(r) for o, b in line_boxes["boxes"])
+
     def strays(ln) -> list:
         """Small marks after a line on its row that were not read (a 「）。」 the service missed), one after another: covered with
         the line, so they don't stay on the scan beside the text written back."""
@@ -742,21 +756,22 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
         # (after an opening bracket the blank inside it comes first: 「一道（」 …… 「）。」; otherwise the marks follow at once)
         # (and when the brackets were read closed up, 「（）」, the real ones lie further right)
         far = 4 * hh if ln["text"][-1:] in OPENING or ln["text"].endswith("\u3000）") else 1.2 * hh
+        if not stray_pieces:                           # the pieces as rects, made once (asked for every line, again and again)
+            stray_pieces.append([rect(g) for g in pieces if not junk(g)])
+        # (only the pieces on the line's row and small enough can ever count: picked once, in the same order)
+        row = [r for r in stray_pieces[0]
+               if r.y0 >= y0 - 0.5 * hh and r.y1 <= y1 + 0.5 * hh and max(r.width, r.height) <= 1.5 * hh]
         while found:
             found = False
-            for g in pieces:
-                if junk(g):
-                    continue
-                r = rect(g)
-                if (reach - 1 <= r.x0 <= reach + far and r.y0 >= y0 - 0.5 * hh and r.y1 <= y1 + 0.5 * hh
-                        and max(r.width, r.height) <= 1.5 * hh and tuple(r + (-1, -1, 1, 1)) not in out_
-                        and not any(o is not ln and fitz.Rect(o["bbox"]).intersects(r) for o in lines)):
+            for r in row:
+                if (reach - 1 <= r.x0 <= reach + far and tuple(r + (-1, -1, 1, 1)) not in out_
+                        and not hits_other(ln, r)):
                     out_.append(tuple(r + (-1, -1, 1, 1)))
                     reach, found = max(reach, r.x1), True
         if not out_:                                   # dots too small to count as ink (an ellipsis 「……」): the dark marks
             dots = sorted((r for r in dark_marks(fitz.Rect(x1 - 1, y0 - 0.5 * hh, x1 + 4 * hh, y1 + 0.5 * hh), least=3)
                            if max(r.width, r.height) <= 0.5 * hh and r.y0 >= y0 - 0.2 * hh and r.y1 <= y1 + 0.2 * hh
-                           and not any(o is not ln and fitz.Rect(o["bbox"]).intersects(r) for o in lines)), key=lambda r: r.x0)
+                           and not hits_other(ln, r)), key=lambda r: r.x0)
             reach = x1
             for r in dots:
                 if r.x0 > reach + 1.0 * hh:
