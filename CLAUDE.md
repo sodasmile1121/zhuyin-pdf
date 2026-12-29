@@ -287,6 +287,8 @@ Events tracked (funnel: visit -> upload -> success -> download):
 | Click on "希望支援掃描檔" | Umami custom event | none |
 | Result downloaded | Umami custom event | none |
 
+**Returning users** (author's decision 2026-12-29): the page keeps the date of the first successful conversion in the browser's localStorage (`zhuyin.firstConverted`, no ID, never sent; nothing with Do Not Track on) and adds `returning: true|false` to `upload_start` and `convert_success` (true only on a later day than that date). Umami's own visitor hash is reset every month and changes with the IP, so it undercounts returns. The privacy notice on `/legal` describes the flag.
+
 Principle: **never record file contents or file names**, and collect no personal data.
 
 ## Text the website must show

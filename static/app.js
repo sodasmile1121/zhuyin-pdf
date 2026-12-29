@@ -9,6 +9,17 @@ let convertStarted = 0;   // performance.now() when the current conversion start
 function track(name, data) {
   try { if (window.umami && window.umami.track) window.umami.track(name, data); } catch (e) { /* analytics must never break the page */ }
 }
+// Returning users (author's decision 2026-12-29): the date of the first successful conversion is kept in this browser only
+// (no ID, never sent); a conversion on a later day is marked returning. Nothing is kept with Do Not Track on.
+const FIRST_KEY = "zhuyin.firstConverted";
+const today = () => new Date().toISOString().slice(0, 10);
+const noTrack = navigator.doNotTrack === "1" || window.doNotTrack === "1";
+function firstConverted() { try { return localStorage.getItem(FIRST_KEY); } catch (e) { return null; } }
+function isReturning() { const d = firstConverted(); return !!d && d !== today(); }
+function rememberConverted() {
+  if (noTrack || firstConverted()) return;
+  try { localStorage.setItem(FIRST_KEY, today()); } catch (e) { /* private mode: nothing kept */ }
+}
 function pageBucket(n) { return n <= 5 ? "1-5" : n <= 15 ? "6-15" : "16-30"; }
 
 const show = (id, on) => { $(id).hidden = !on; };
@@ -169,7 +180,8 @@ function showResult(body) {
   resultSig = pendingSig;
   $("download").hidden = false;
   $("result-stale").hidden = true;
-  track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000) });
+  track("convert_success", { pages: pageBucket(body.source_pages.length), seconds: Math.round((performance.now() - convertStarted) / 1000), returning: isReturning() });
+  rememberConverted();
   show("result", true);
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -535,7 +547,7 @@ async function convert() {
   let body = chosen, pagesParam = $("partial").checked ? $("pages").value.trim() : "", pageMap = null;
   convertStarted = performance.now();
   const sel = $("partial").checked ? checkPagesFormat(pagesParam) : null;
-  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode, previewed: !!pv.shown });
+  track("upload_start", { pages: sel && sel.ok ? pageBucket(sel.count) : "all", big_file: chosen.size > MAX_MB * 1048576, custom_layout: lay.custom, mode: lay.mode, previewed: !!pv.shown, returning: isReturning() });
   if (chosen.size > MAX_MB * 1048576) {
     if (!$("partial").checked) {
       showError({ message: `檔案超過 ${MAX_MB} MB，請勾選「只轉換部分頁面」或先壓縮 PDF` });
