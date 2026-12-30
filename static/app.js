@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const MAX_MB = 20;
 const MAX_PAGES = 30;
+const DEFAULT_MODE = "inline";   // 字旁注音 first and chosen at the start (author's choice 2026-12-30: most users pick it)
 let chosen = null;
 let convertStarted = 0;   // performance.now() when the current conversion started (for the timing event)
 
@@ -253,9 +254,11 @@ function readOptions() {
     parts.push(`${o.q}=${v}`);
   }
   const mode = document.querySelector('input[name="mode"]:checked').value;
-  if (mode !== "keep") { custom = true; parts.push(`mode=${mode}`); }
-  else if (!$("backing").checked) { custom = true; parts.push("backing=0"); }     // the white backing only exists in the keep-page layout
-  return { ok: true, custom, mode, query: custom ? parts.join("&") : "" };
+  if (mode !== DEFAULT_MODE) custom = true;
+  if (mode === "keep" && !$("backing").checked) { custom = true; parts.push("backing=0"); }   // the white backing only exists in the keep-page layout
+  // the layout is always sent (the server's own default is 保留原頁; the page's is 字旁注音)
+  const modePart = `mode=${mode}`;
+  return { ok: true, custom, mode, query: custom ? parts.concat([modePart]).join("&") : modePart };
 }
 function showOptMsg(text) { const m = $("opt-msg"); if (text) setText(m, text); m.hidden = !text; }
 
@@ -530,11 +533,11 @@ $("pv-next").addEventListener("click", () => {
   pv.sub = 1; pv.subTotal = 1;
   pvNav(); pvSchedule(0);
 });
-function resetLayout(withMode) {      // the numbers and the white backing; a new file also puts the layout back to 保留原頁
+function resetLayout(withMode) {      // the numbers and the white backing; a new file also puts the layout back to 字旁注音
   OPTS.forEach((o) => { $(o.id).value = o.def; $(o.id).classList.remove("bad"); });
   $("backing").checked = true;
   showOptMsg("");
-  if (withMode) { document.querySelector('input[name="mode"][value="keep"]').checked = true; syncMode(); }
+  if (withMode) { document.querySelector(`input[name="mode"][value="${DEFAULT_MODE}"]`).checked = true; syncMode(); }
 }
 $("opt-reset").addEventListener("click", () => { resetLayout(false); pvSchedule(0); });
 
@@ -635,7 +638,7 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
         resp.notes.blank_pages_skipped = resp.notes.blank_pages_skipped.map(orig);
         for (const k of ["image_only_pages", "scanned_pages", "ocr_over_budget", "ocr_failed"]) resp.notes[k] = (resp.notes[k] || []).map(orig);
       }
-      resp.mode = ((layoutQuery || "").match(/(?:^|&)mode=(\w+)/) || [])[1] || "keep";
+      resp.mode = ((layoutQuery || "").match(/(?:^|&)mode=(\w+)/) || [])[1] || DEFAULT_MODE;
       showResult(resp); refresh();
     } else showError((resp && resp.error) || { message: "發生了預期之外的錯誤，請稍後再試" });
   };
