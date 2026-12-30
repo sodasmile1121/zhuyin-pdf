@@ -152,6 +152,25 @@ def _unread_marks(ln: dict) -> list:
     return out
 
 
+def _shaky_marks(groups: List[List[list]]) -> set:
+    """Digits and marks on a scan whose boxes lie over another character's box: the service read them one a line with the
+    box of the whole spot (「112」 set across in a vertical title came back as 「1」 and 「2」 on one box), so drawn again at
+    their centres they land on each other. They stay on the scan as they are (2026-12-30)."""
+    chars = [ch for lines in groups for ln in lines for ch in ln]
+    out = set()
+    for i, a in enumerate(chars):
+        if HAN.match(a[0]):
+            continue
+        for b in chars:
+            if b is a:
+                continue
+            x = a[1] & b[1]
+            if not x.is_empty and x.get_area() > 0.5 * min(a[1].get_area(), b[1].get_area()):
+                out.add(id(a))
+                break
+    return out
+
+
 def _pitch(ln: list, k: int) -> float:
     """The room a character has on its line: the distance from its centre to the next character's (to the previous one's
     for the last character). Centres, not edges: a scan's boxes hug the strokes, so a narrow 子 has a narrow box."""
@@ -315,8 +334,10 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 scan = analyse_scan(page, scans[no])
                 groups, paper_of, marks_of = _scan_groups(scan, page)
                 info["regions"] += scan.kept_regions
+                shaky = _shaky_marks(groups)
             else:
                 groups, paper_of = _pdf_groups(page, skip), {}
+                shaky = set()
             if not groups:
                 skip["pages_without_text"] += 1
             jobs = []                                      # (char tuple, new size, zhuyin; "" for a character without zhuyin)
@@ -376,7 +397,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                             lf = local.get(id(ch), f)
                             t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
                             part.append((ch, t, zy, z))
-                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙":
+                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky:
                             part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
                 has_zy = has_zy or any(z for _c, _s, z, _zs in part)

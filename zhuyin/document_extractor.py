@@ -114,8 +114,7 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             if not text:
                 continue
             size = max(spans, key=lambda s: len(s["text"].strip()))["size"]
-            per_line = [len(clean_text("".join(s["text"] for s in l["spans"]))) for l in group]
-            vertical = len(group) >= 2 and max(per_line) <= 1
+            vertical = _one_column(group)
             rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
             zy_font = any(is_zhuyin_font(s.get("font", "")) and s["text"].strip() for s in spans)
             bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
@@ -125,6 +124,26 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
     return _drop_duplicate_blocks(blocks)
 
 
+def _one_column(lines: list) -> bool:
+    """Vertical text: lines of one character each, stacked in one column. A few lines of two or three characters among
+    many single ones are a number set across (「112」 in a vertical title, 2026-12-30: a scanned test's title was taken for
+    a line of text, covered, and written across on another page), as long as the lines share one centre and go down."""
+    texts = [clean_text("".join(s["text"] for s in l["spans"])) for l in lines]
+    lens = [len(t) for t in texts]
+    if len(lines) < 2 or max(lens) > 3:
+        return False
+    if max(lens) <= 1:
+        return True
+    singles = [l for l, n in zip(lines, lens) if n <= 1]
+    if len(lines) < 4 or len(singles) < 0.75 * len(lines):
+        return False
+    size = sorted(l["bbox"][3] - l["bbox"][1] for l in singles)[len(singles) // 2]
+    centres = [(l["bbox"][0] + l["bbox"][2]) / 2 for l in lines]
+    mid = sorted(centres)[len(centres) // 2]
+    tops = [l["bbox"][1] for l in lines]
+    return all(abs(c - mid) < 0.6 * size for c in centres) and all(b > a for a, b in zip(tops, tops[1:]))
+
+
 def _split_short_lines(lines: list) -> list:
     """The lines of a block cut after every row that ends more than two and a half characters short of the block's right
     edge (a wrapped Chinese line runs to the edge). Lines on one row (a change of font splits a row) stay together; vertical
@@ -132,7 +151,7 @@ def _split_short_lines(lines: list) -> list:
     if len(lines) < 2:
         return [lines]
     texts = [clean_text("".join(s["text"] for s in l["spans"])) for l in lines]
-    if max(len(t) for t in texts) <= 1:
+    if max(len(t) for t in texts) <= 1 or _one_column(lines):
         return [lines]
     rows = []
     for l in sorted(lines, key=lambda l: (l["bbox"][1], l["bbox"][0])):
@@ -287,7 +306,12 @@ def _merge_char_blocks(blocks: List[TextBlock]):
         if i in flagged:
             fallback.append(("多欄直排", g, None))
         else:
-            merged.append(_merged(g))
+            # still vertical text once joined: 保留原頁 leaves it as it is (2026-12-30: a scanned test's vertical title, read
+            # one character a line, was joined, covered and written across on an extra page, leaving a smudge in its place)
+            # (only a group that really stands as a column: small blocks of one row are sometimes put in one "column" too)
+            col = _merged(g)
+            col.vertical = col.bbox[3] - col.bbox[1] >= 1.4 * (col.bbox[2] - col.bbox[0])
+            merged.append(col)
 
     # --- horizontal: small blocks not in vertical text, joined left to right ---
     left = [b for b in small if id(b) not in in_v]

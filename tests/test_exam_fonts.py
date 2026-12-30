@@ -87,3 +87,34 @@ class ScannedTests(unittest.TestCase):
         erase = [(fitz.Rect(72 + 15 * i, 86, 86 + 15 * i, 102), (1, 1, 1)) for i in range(200)]
         _cover(page, erase)
         self.assertEqual(len(page.get_images()), 1)
+
+
+class VerticalColumns(unittest.TestCase):
+    @staticmethod
+    def line(text, x0, y0, w=20, h=20):
+        return {"bbox": (x0, y0, x0 + w, y0 + h), "spans": [{"text": text}]}
+
+    def test_a_number_set_across_in_a_vertical_title_is_still_vertical(self):
+        from zhuyin.document_extractor import _one_column
+        col = [self.line(c, 100, 40 + 22 * i) for i, c in enumerate("臺南市和順國小")]
+        col.append(self.line("112", 100, 40 + 22 * 7, w=22, h=12))
+        col += [self.line(c, 100, 60 + 22 * (8 + i)) for i, c in enumerate("學年度")]
+        self.assertTrue(_one_column(col))
+
+    def test_short_lines_of_a_list_are_not_vertical_text(self):
+        from zhuyin.document_extractor import _one_column
+        rows = [self.line(t, 100, 40 + 22 * i, w=20 * len(t)) for i, t in enumerate(["是", "否", "123", "甲乙"])]
+        self.assertFalse(_one_column(rows))                       # half of them longer than one character
+        side = [self.line("一", 100, 40), self.line("二", 160, 62), self.line("三", 100, 84), self.line("12", 100, 106)]
+        self.assertFalse(_one_column(side))                       # not in one column
+
+
+class ShakyMarks(unittest.TestCase):
+    def test_digits_read_on_one_box_are_left_as_they_are(self):
+        from zhuyin.inline_layout import _shaky_marks
+        one = ("1", fitz.Rect(100, 196, 124, 208), 20, 206)
+        two = ("2", fitz.Rect(100, 197, 124, 213), 20, 211)
+        han = ("小", fitz.Rect(100, 170, 124, 194), 20, 190)
+        ok = ("3", fitz.Rect(130, 197, 140, 213), 20, 211)
+        groups = [[[han]], [[one]], [[two]], [[ok]]]
+        self.assertEqual(_shaky_marks(groups), {id(one), id(two)})
