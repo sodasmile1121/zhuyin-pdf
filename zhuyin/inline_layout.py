@@ -6,6 +6,7 @@ worksheet or a test cannot come apart. The cost is size: a character keeps about
 Only the Chinese characters are covered and drawn again; punctuation, digits and Latin letters are left as they are.
 """
 import io
+import os
 import statistics
 from typing import Callable, Dict, List
 
@@ -70,6 +71,10 @@ def _pdf_groups(page, skip: dict = None) -> List[List[list]]:
             ALL.extend(fitz.Rect(ch["bbox"]) for s in ln["spans"] for ch in s["chars"] if ch["c"].strip())
             if abs(ln["dir"][0] - 1) > 0.01 or abs(ln["dir"][1]) > 0.01:
                 continue                                  # rotated text stays as it is
+            sizes = [sp["size"] for sp in ln["spans"] if sp["text"].strip()] if "text" in (ln["spans"] or [{}])[0] else \
+                    [sp["size"] for sp in ln["spans"] if any(ch["c"].strip() for ch in sp["chars"])]
+            if sizes and ln["bbox"][3] - ln["bbox"][1] < 0.45 * max(sizes):
+                continue                                  # squashed flat (a table set 6 pt high at 24 pt): stays as it is
             chars = []
             for s in ln["spans"]:
                 if is_zhuyin_font(s.get("font", "")):
@@ -152,22 +157,46 @@ def _unread_marks(ln: dict) -> list:
     return out
 
 
+_GLYPHS = None
+
+
+def _drawable(c: str) -> bool:
+    """Our font has the character. One it lacks (「毎」「絶」「没」「輄」, 「✕」「≒」「✔」) stays as it is on the page: drawn
+    again it came out blank or as a box (2026-12-30, 48 school tests)."""
+    global _GLYPHS
+    if _GLYPHS is None:
+        _GLYPHS = fitz.Font(fontfile=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "NotoSansTC-Regular.ttf"))
+    return bool(_GLYPHS.has_glyph(ord(c)))
+
+
 def _shaky_marks(groups: List[List[list]]) -> set:
-    """Digits and marks on a scan whose boxes lie over another character's box: the service read them one a line with the
-    box of the whole spot (「112」 set across in a vertical title came back as 「1」 and 「2」 on one box), so drawn again at
-    their centres they land on each other. They stay on the scan as they are (2026-12-30)."""
+    """Digits and marks whose boxes lie over another character's box: drawn again at their centres they land on each other.
+    On a scan the service read 「112」 set across in a vertical title as 「1」 and 「2」 on one box; in a PDF Word's 「①」 is a
+    「○」 with a small 「1」 set inside it. They stay as they are (2026-12-30)."""
     chars = [ch for lines in groups for ln in lines for ch in ln]
+    cell = 20.0
+    grid = {}
+    for ch in chars:
+        r = ch[1]
+        for gx in range(int(r.x0 // cell), int(r.x1 // cell) + 1):
+            for gy in range(int(r.y0 // cell), int(r.y1 // cell) + 1):
+                grid.setdefault((gx, gy), []).append(ch)
     out = set()
-    for i, a in enumerate(chars):
+    for a in chars:
         if HAN.match(a[0]):
             continue
-        for b in chars:
-            if b is a:
-                continue
-            x = a[1] & b[1]
-            if not x.is_empty and x.get_area() > 0.5 * min(a[1].get_area(), b[1].get_area()):
-                out.add(id(a))
-                break
+        r = a[1]
+        seen = set()
+        for gx in range(int(r.x0 // cell), int(r.x1 // cell) + 1):
+            for gy in range(int(r.y0 // cell), int(r.y1 // cell) + 1):
+                for b in grid.get((gx, gy), ()):
+                    if b is a or id(b) in seen:
+                        continue
+                    seen.add(id(b))
+                    x = r & b[1]
+                    if not x.is_empty and x.get_area() > 0.5 * min(r.get_area(), b[1].get_area()):
+                        out.add(id(a))
+        # (a character is found once per cell it shares with a; seen keeps the test to one per pair)
     return out
 
 
@@ -242,11 +271,14 @@ def _erase_runs(groups: List[List[list]], jobs: list, keep: List[fitz.Rect] = ()
         """A 1 pt mark inside the character's box touching no box to keep: the centre if it can, else the nearest free point."""
         box = fitz.Rect(q[1])
         cx, cy = centre(q)
+        near_keep = [b for b in keep if b.intersects(box)]           # (only boxes that reach into this one can be touched)
+        near_others = [b for b in others if b.intersects(box)]
         pts = sorted(((box.x0 + box.width * i / 8, box.y0 + box.height * j / 8) for i in range(1, 8) for j in range(1, 8)),
                      key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
         for x, y in [(cx, cy)] + pts:
             r = fitz.Rect(x - 0.5, y - 0.5, x + 0.5, y + 0.5)
-            if clear(r, keep):
+            # (nor a character left as it is: a red 「＞」 answer inside the 「□」 drawn again, 2026-12-30)
+            if clear(r, near_keep) and clear(r, near_others):
                 return r
         return None                       # nowhere free: the character is not taken away (it is drawn again over itself)
 
@@ -337,7 +369,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 shaky = _shaky_marks(groups)
             else:
                 groups, paper_of = _pdf_groups(page, skip), {}
-                shaky = set()
+                shaky = _shaky_marks(groups)   # (a Word 「①」 is a 「○」 with a small 「1」 set inside it)
             if not groups:
                 skip["pages_without_text"] += 1
             jobs = []                                      # (char tuple, new size, zhuyin; "" for a character without zhuyin)
@@ -394,13 +426,14 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                     alone = sum(1 for q in ln if q[0].strip()) == 1
                     for ch in ln:
                         c, r, size, base = ch
-                        zy = readings[i].get("zy") if HAN.match(c) else ""
+                        zy = readings[i].get("zy") if HAN.match(c) and _drawable(c) else ""
                         i += 1
                         if zy:
                             lf = local.get(id(ch), f)
                             t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
                             part.append((ch, t, zy, z))
-                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky and not alone:
+                        elif (c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky and not alone
+                              and not HAN.match(c) and _drawable(c)):
                             part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
                 has_zy = has_zy or any(z for _c, _s, z, _zs in part)

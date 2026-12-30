@@ -142,3 +142,43 @@ class FullFontNames(unittest.TestCase):
                 return [(1, "", "", "A+書法中楷加框（注音一）", "", ""), (2, "", "", "B+書法中楷加框（注音填空）", "", "")]
         data = {"blocks": [{"lines": [{"spans": [{"font": "書法中楷加框（注"}]}]}]}
         self.assertTrue(is_zhuyin_font(_full_font_names(Page(), data)["blocks"][0]["lines"][0]["spans"][0]["font"]))
+
+
+class InlineKeepsWhatItCannotRedraw(unittest.TestCase):
+    def convert(self, build):
+        from zhuyin.pipeline import convert_pdf
+        with tempfile.TemporaryDirectory() as d:
+            doc = fitz.open()
+            page = doc.new_page()
+            build(page)
+            src, out = os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf")
+            doc.save(src)
+            convert_pdf(src, out, None, None, "inline")
+            with fitz.open(out) as o:
+                return [(c["c"], fitz.Rect(c["bbox"]), s["font"]) for b in o[0].get_text("rawdict")["blocks"]
+                        for l in b.get("lines", []) for s in l["spans"] for c in s["chars"] if c["c"].strip()]
+
+    def test_a_character_our_font_lacks_stays(self):
+        from zhuyin.inline_layout import _drawable
+        self.assertFalse(_drawable("毎"))
+        self.assertTrue(_drawable("每"))
+
+    def test_an_answer_inside_a_box_is_not_erased(self):
+        def build(page):
+            page.insert_text((72, 100), "比大小：", fontname="china-t", fontsize=14)
+            page.insert_text((128, 102), "□", fontname="china-t", fontsize=18)
+            page.insert_text((132, 98), "＞", fontname="china-t", fontsize=8, color=(1, 0, 0))   # the answer in the box
+            page.insert_text((150, 100), "五比三大", fontname="china-t", fontsize=14)
+        chars = self.convert(build)
+        self.assertIn("＞", [c for c, _r, _f in chars])
+
+    def test_a_circled_number_made_of_two_marks_stays_whole(self):
+        def build(page):
+            page.insert_text((72, 100), "選出答案：", fontname="china-t", fontsize=14)
+            page.insert_text((140, 100), "○", fontname="china-t", fontsize=12)
+            page.insert_text((144, 98), "1", fontname="helv", fontsize=7)                    # Word's 「①」
+            page.insert_text((156, 100), "三十六個蘋果", fontname="china-t", fontsize=14)
+        chars = self.convert(build)
+        self.assertIn("○", [c for c, _r, _f in chars])
+        ones = [(r, f) for c, r, f in chars if c == "1"]
+        self.assertTrue(ones and all("Noto" not in f for _r, f in ones))                 # the 1 left as it was
