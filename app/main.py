@@ -1,7 +1,7 @@
 """Zhuyin PDF service: a single FastAPI app serving the page, upload/convert and download.
 
 POST /api/convert?pages=1-5,8   body = the PDF bytes (Content-Type: application/pdf)
-GET  /api/download/{id}          download the result (valid for an hour)
+GET  /api/download/{id}          download the result (valid for 50 minutes)
 GET  /healthz                    health check
 """
 import asyncio
@@ -175,7 +175,7 @@ def _parse_options(font_pt, line_height, char_gap, backing=None) -> Optional[Lay
         raise ValueError("字體大小、行距和字間要填數字")
     opts.validate()
     return opts
-PURGE_INTERVAL_SEC = 3600
+PURGE_INTERVAL_SEC = 600            # every ten minutes (Cloud Scheduler calls /internal/purge as often)
 
 
 def _error(code: str, message: str, status: int, details: Optional[dict] = None, request_id: Optional[str] = None) -> JSONResponse:
@@ -199,9 +199,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     cfg = settings or Settings()
     cfg.check_production()
     if cfg.storage_backend == "gcs":
-        storage = GcsStorage(cfg.gcs_bucket, cfg.result_ttl_hours)
+        storage = GcsStorage(cfg.gcs_bucket, cfg.result_ttl_minutes)
     else:
-        storage = LocalStorage(cfg.storage_dir, cfg.result_ttl_hours)
+        storage = LocalStorage(cfg.storage_dir, cfg.result_ttl_minutes)
 
     def make_limiter(per_ip: int, global_limit: int, scope: str):
         if cfg.limiter_backend == "firestore":
@@ -222,7 +222,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
-        async def purge_loop():                      # purge expired results and thumbnails every hour
+        async def purge_loop():                      # purge expired results every ten minutes
             while True:
                 await asyncio.to_thread(storage.purge)
                 await asyncio.sleep(PURGE_INTERVAL_SEC)
@@ -529,7 +529,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def download(rid: str):
         data = await asyncio.to_thread(storage.read, rid)
         if data is None:
-            return _error("not_found", "找不到這個檔案，可能已經超過 1 小時被刪除了，請再轉換一次", 404)
+            return _error("not_found", "找不到這個檔案，可能已經過了保存時間被刪除了，請再轉換一次", 404)
         return Response(data, media_type="application/pdf",
                         headers={"Cache-Control": "no-store",
                                  "Content-Disposition": "attachment; filename=\"zhuyin.pdf\"; filename*=UTF-8''%E6%B3%A8%E9%9F%B3%E7%89%88.pdf"})

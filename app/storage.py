@@ -11,10 +11,10 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 
 
 class LocalStorage:
-    def __init__(self, directory: str, ttl_hours: int):
+    def __init__(self, directory: str, ttl_minutes: int):
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.ttl_sec = ttl_hours * 3600
+        self.ttl_sec = ttl_minutes * 60
 
     KINDS = {"pdf": "pdf", "thumb": "jpg"}      # Result PDF and thumbnail follow the same rules: private, expire and are deleted after 24 hours
 
@@ -67,13 +67,13 @@ class GcsStorage:
 
     KINDS = LocalStorage.KINDS
 
-    def __init__(self, bucket: str, ttl_hours: int, client=None):
+    def __init__(self, bucket: str, ttl_minutes: int, client=None):
         if client is None:
             from google.cloud import storage          # imported lazily: not needed for local development
             client = storage.Client()
         self.client = client
         self.bucket = client.bucket(bucket)
-        self.ttl_sec = ttl_hours * 3600
+        self.ttl_sec = ttl_minutes * 60
 
     def save(self, data: bytes, thumb: Optional[bytes] = None) -> str:
         rid = secrets.token_urlsafe(24)

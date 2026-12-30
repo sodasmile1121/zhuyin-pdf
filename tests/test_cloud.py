@@ -54,7 +54,7 @@ class FakeGcsClient:
 class GcsStorageTest(unittest.TestCase):
     def setUp(self):
         self.client = FakeGcsClient()
-        self.storage = GcsStorage("b", 24, client=self.client)
+        self.storage = GcsStorage("b", 24 * 60, client=self.client)
 
     def test_roundtrip_and_kinds(self):
         rid = self.storage.save(b"%PDF-x", b"jpg")

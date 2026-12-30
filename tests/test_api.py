@@ -91,24 +91,24 @@ class TestSuccess(ApiTest):
             text = re.sub(r"[ㄅ-ㄩˊˇˋ˙\s]", "", "".join(p.get_text() for p in doc))
         self.assertIn("小熊撐著一把又大又紅的雨傘", text)
 
-    def test_the_result_lasts_an_hour_and_no_thumbnail_is_kept(self):
+    def test_the_result_lasts_50_minutes_and_no_thumbnail_is_kept(self):
         body = self.post(make_pdf(1)).json()
         self.assertNotIn("thumbnail_url", body)
         self.assertEqual(sorted(os.listdir(self.settings.storage_dir)), [body["id"] + ".pdf"])
         left = datetime.fromisoformat(body["expires_at"]).timestamp() - time.time()
-        self.assertTrue(3500 < left <= 3600, left)
-        old = time.time() - 61 * 60
+        self.assertTrue(2900 < left <= 3000, left)          # 50 minutes
+        old = time.time() - 51 * 60
         os.utime(os.path.join(self.settings.storage_dir, body["id"] + ".pdf"), (old, old))
         gone = self.client.get(body["download_url"])
         self.assertEqual(gone.status_code, 404)
-        self.assertIn("1 小時", gone.json()["error"]["message"])
+        self.assertIn("保存時間", gone.json()["error"]["message"])
 
     def test_purge_removes_expired_files(self):
         rid = self.post(make_pdf(1)).json()["id"]
         old = time.time() - 2 * 3600
         os.utime(os.path.join(self.settings.storage_dir, f"{rid}.pdf"), (old, old))
         from app.storage import LocalStorage
-        self.assertEqual(LocalStorage(self.settings.storage_dir, 1).purge(), 1)
+        self.assertEqual(LocalStorage(self.settings.storage_dir, 50).purge(), 1)
 
     def test_download_not_found(self):
         for rid in ("x" * 32, "../../etc/passwd"):

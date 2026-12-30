@@ -51,7 +51,7 @@ gcloud storage buckets update gs://$BUCKET --lifecycle-file=/tmp/lifecycle.json
 ```
 
 `--soft-delete-duration=0` matters: soft delete would otherwise keep deleted results for 7 days.
-Lifecycle works in whole days, so it is only a backstop; the app enforces its own limit (an hour, `ZHUYIN_RESULT_TTL_HOURS`) itself (step 7).
+Lifecycle works in whole days, so it is only a backstop; the app enforces its own limit itself (results last 50 minutes, `ZHUYIN_RESULT_TTL_MINUTES`, and are purged every 10 minutes, step 7), so none is kept past an hour.
 
 ## 3. Firestore (daily counters)
 
@@ -105,7 +105,7 @@ rebuild, e.g. `gcloud run services update zhuyin-pdf --region $REGION --max-inst
 ```sh
 URL=$(gcloud run services describe zhuyin-pdf --region $REGION --format='value(status.url)')
 TOKEN=$(gcloud secrets versions access latest --secret=zhuyin-purge-token)
-gcloud scheduler jobs create http zhuyin-purge --location=$REGION --schedule="0 * * * *" \
+gcloud scheduler jobs create http zhuyin-purge --location=$REGION --schedule="*/10 * * * *" \
   --uri="$URL/internal/purge" --http-method=POST --headers="Authorization=Bearer $TOKEN"
 ```
 

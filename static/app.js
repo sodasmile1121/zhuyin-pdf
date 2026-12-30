@@ -652,11 +652,11 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
 $("go").addEventListener("click", convert);
 $("download").addEventListener("click", (ev) => {
-  if (resultExpires && Date.now() > resultExpires - 30000) {      // deleted after an hour (or about to be)
+  if (resultExpires && Date.now() > resultExpires - 30000) {      // deleted within the hour (or about to be)
     ev.preventDefault();
     show("result", false);
     resultSig = null;                     // (so refreshing the page's state doesn't bring the old result back)
-    showError({ code: "expired", message: "這份成品已經超過 1 小時，為了保護隱私已經刪除了，請再按一次「轉換成注音版」" });
+    showError({ code: "expired", message: "這份成品已經過了保存時間，為了保護隱私已經刪除了，請再按一次「轉換成注音版」" });
     return;
   }
   track("download");

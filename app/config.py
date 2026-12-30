@@ -16,7 +16,9 @@ class Settings:
     validate_timeout_sec: float = 20.0
     concurrency: int = field(default_factory=lambda: _int("ZHUYIN_CONCURRENCY", 2))
     busy_wait_sec: float = 30.0                      # When all conversion slots are busy, wait at most this long, then answer 503 (5 s turned users away on the first busy day, 2026-12-29)
-    result_ttl_hours: int = field(default_factory=lambda: _int("ZHUYIN_RESULT_TTL_HOURS", 1))   # author's choice 2026-12-30: was 24
+    # results last 50 minutes and are purged every 10, so none is kept past an hour: the site says 「1 小時內自動刪除」
+    # (author's choice 2026-12-30; was 24 hours)
+    result_ttl_minutes: int = field(default_factory=lambda: _int("ZHUYIN_RESULT_TTL_MINUTES", 50))
     storage_dir: str = field(default_factory=lambda: os.environ.get(
         "ZHUYIN_STORAGE_DIR", os.path.join(tempfile.gettempdir(), "zhuyin_results")))
     daily_limit_per_ip: int = field(default_factory=lambda: _int("ZHUYIN_DAILY_LIMIT_PER_IP", 0))   # 0 = no limit (local)
