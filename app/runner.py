@@ -21,6 +21,9 @@ SCAN_ERRORS = {
     "ocr_failed": ("掃描檔的文字辨識暫時失敗了，請稍後再試", 503),
     "scan_no_plain_text": ("這份掃描檔裡的字都在圖片上或已經有注音，目前沒辦法加注音", 422),
     "scanned_pdf": ("這份 PDF 沒有找到可以加注音的文字（可能是純圖片）", 422),
+    # text on the selected pages, but not one Chinese character (English, numbers): nothing to add zhuyin to; it was told
+    # 「可能是純圖片」 and the user tried again and again (2026-12-29)
+    "no_chinese": ("這份 PDF 沒有中文字，不需要加注音", 422),
     # 字旁注音 found text but every paragraph was set too tight for zhuyin beside its characters
     "inline_too_tight": ("這份 PDF 的字排得太密，字旁放不下注音，請改用「原頁大字」", 422),
 }
@@ -121,6 +124,11 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             ocr_info["sent"] = r["sent"]
         elif ocr is not None:
             conn.send(("ocr_used", 0))
+        if not scans and _no_chinese(in_path, selected):
+            # (checked first: 保留原頁 "converted" an English page into a copy of itself, at the cost of a conversion)
+            conn.send(("error", "no_chinese", "選的頁面沒有中文字，不需要加注音" if pages and len(selected) < total
+                       else SCAN_ERRORS["no_chinese"][0], {}))
+            return
         try:
             result = convert_pdf(in_path, out_path, pages, options, mode, progress, scans)
         except ScannedPdfError as e:
@@ -132,8 +140,12 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
                     "scan_no_plain_text" if ocr_info["found"] else
                     "ocr_quota" if ocr_info["over_budget"] else
                     "ocr_failed" if ocr_info["failed"] else
+                    "no_chinese" if _no_chinese(in_path, selected) else
                     "scanned_pdf")
-            message = SCAN_ERRORS[code][0] if ocr is not None or code == "inline_too_tight" else "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔"
+            message = (SCAN_ERRORS[code][0] if ocr is not None or code in ("inline_too_tight", "no_chinese")
+                       else "這份 PDF 沒有可辨識的文字（可能是掃描檔或純圖片），目前不支援掃描檔")
+            if code == "no_chinese" and pages and len(selected) < total:
+                message = "選的頁面沒有中文字，不需要加注音"
             conn.send(("error", code, message, {}))
             return
         result["notes"]["ocr_over_budget"] = ocr_info["over_budget"]
@@ -148,6 +160,19 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
         conn.send(("error", "server_error", "轉換時發生了預期之外的錯誤，請稍後再試", {}))
     finally:
         conn.close()
+
+
+def _no_chinese(path: str, selected) -> bool:
+    """The selected pages carry text (not scans), and none of it is Chinese."""
+    import fitz
+    from zhuyin.pdf_service import page_text
+    from zhuyin.scan_ocr import needs_ocr
+    with fitz.open(path) as d:
+        if any(needs_ocr(d[no - 1]) for no in selected):
+            return False
+        text = "".join(sp.get("text", "") for no in selected for b in page_text(d[no - 1])["blocks"]
+                       for l in b.get("lines", []) for sp in l.get("spans", []))
+    return bool(text.strip()) and not any("\u4e00" <= c <= "\u9fff" or "\u3400" <= c <= "\u4dbf" for c in text)
 
 
 def _has_scans(path: str, selected) -> bool:

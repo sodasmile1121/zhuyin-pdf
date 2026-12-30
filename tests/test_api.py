@@ -429,3 +429,40 @@ class TestPreviewPageCache(ApiTest):
         time.sleep(0.08)
         self.assertIsNone(c.get(b))                            # past its time
         self.assertEqual(c.size, 0)
+
+
+class TestNoChinese(ApiTest):
+    @staticmethod
+    def english_page_pdf(pages=1):
+        doc = fitz.open()
+        for i in range(pages):
+            page = doc.new_page()
+            if i == 0:
+                page.insert_text((72, 100), "小熊撐著一把又大又紅的雨傘。", fontname="china-t", fontsize=14)
+            else:
+                page.insert_text((72, 100), "Name: ______  Class: 5-1  Score: 100", fontname="helv", fontsize=14)
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    def test_a_page_with_no_chinese_says_so_and_spends_no_quota(self):
+        s = Settings(storage_dir=self.settings.storage_dir, mp_start="fork", daily_limit_per_ip=1, daily_limit_global=1)
+        client = TestClient(create_app(s))
+        for mode in ("keep", "inline", "reflow", "text"):
+            r = client.post(f"/api/convert?pages=2&mode={mode}", content=self.english_page_pdf(2), headers=PDF)
+            self.assertEqual((r.status_code, self.error_code(r)), (422, "no_chinese"), mode)
+            self.assertEqual(r.json()["error"]["message"], "選的頁面沒有中文字，不需要加注音")
+        self.assertEqual(client.post("/api/convert?pages=1", content=self.english_page_pdf(2), headers=PDF).status_code, 200)
+
+    def test_a_whole_file_with_no_chinese(self):
+        doc = fitz.open()
+        doc.new_page().insert_text((72, 100), "Hello, world. 123", fontname="helv", fontsize=14)
+        r = self.client.post("/api/convert", content=doc.tobytes(), headers=PDF)
+        self.assertEqual((r.status_code, self.error_code(r)), (422, "no_chinese"))
+        self.assertEqual(r.json()["error"]["message"], "這份 PDF 沒有中文字，不需要加注音")
+
+    def test_the_preview_shows_the_page_with_the_reason(self):
+        doc = fitz.open()
+        doc.new_page().insert_text((72, 100), "Hello, world. 123", fontname="helv", fontsize=14)
+        r = self.client.post("/api/preview?mode=inline", content=doc.tobytes(), headers=PDF)
+        self.assertEqual((r.status_code, r.headers.get("X-Scan")), (200, "no_chinese"))

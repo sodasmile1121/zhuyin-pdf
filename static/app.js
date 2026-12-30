@@ -273,6 +273,7 @@ const SCAN_NOTES = {
   scan_no_plain_text: "這一頁的字都在圖片上或已經有注音，會照原樣放進成品",
   scanned_pdf: "這一頁是純圖片，會照原樣放進成品，不加注音",
   inline_too_tight: "這一頁的字排得太密，字旁放不下注音，可以改用「原頁大字」",
+  no_chinese: "這一頁沒有中文字，不需要加注音",
 };
 const PV_PREFETCH_DELAY = 1200;      // ms the numbers must stay put before the next page is fetched ahead
 const PV_WAIT_SLOW = 3000;           // ms after which the spinner says that a scanned page takes a while
