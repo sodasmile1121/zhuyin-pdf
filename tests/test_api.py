@@ -1,5 +1,6 @@
 """Tests for the FastAPI service (TestClient): success flow, error codes, rate limits, timeouts, downloads."""
 import json
+from datetime import datetime
 import os
 import re
 import tempfile
@@ -90,30 +91,28 @@ class TestSuccess(ApiTest):
             text = re.sub(r"[ㄅ-ㄩˊˇˋ˙\s]", "", "".join(p.get_text() for p in doc))
         self.assertIn("小熊撐著一把又大又紅的雨傘", text)
 
-    def test_thumbnail_is_served_and_expires_like_the_pdf(self):
+    def test_the_result_lasts_an_hour_and_no_thumbnail_is_kept(self):
         body = self.post(make_pdf(1)).json()
-        t = self.client.get(body["thumbnail_url"])
-        self.assertEqual((t.status_code, t.headers["content-type"]), (200, "image/jpeg"))
-        self.assertTrue(t.content.startswith(b"\xff\xd8"))
-        self.assertEqual(t.headers["cache-control"], "no-store")
-        rid = body["id"]
-        old = time.time() - 25 * 3600
-        for ext in ("jpg", "pdf"):
-            os.utime(os.path.join(self.settings.storage_dir, f"{rid}.{ext}"), (old, old))
-        self.assertEqual(self.client.get(body["thumbnail_url"]).status_code, 404)
-        self.assertEqual(os.listdir(self.settings.storage_dir).count(f"{rid}.jpg"), 0)
+        self.assertNotIn("thumbnail_url", body)
+        self.assertEqual(sorted(os.listdir(self.settings.storage_dir)), [body["id"] + ".pdf"])
+        left = datetime.fromisoformat(body["expires_at"]).timestamp() - time.time()
+        self.assertTrue(3500 < left <= 3600, left)
+        old = time.time() - 61 * 60
+        os.utime(os.path.join(self.settings.storage_dir, body["id"] + ".pdf"), (old, old))
+        gone = self.client.get(body["download_url"])
+        self.assertEqual(gone.status_code, 404)
+        self.assertIn("1 小時", gone.json()["error"]["message"])
 
     def test_purge_removes_expired_files(self):
         rid = self.post(make_pdf(1)).json()["id"]
-        old = time.time() - 25 * 3600
-        for ext in ("jpg", "pdf"):
-            os.utime(os.path.join(self.settings.storage_dir, f"{rid}.{ext}"), (old, old))
+        old = time.time() - 2 * 3600
+        os.utime(os.path.join(self.settings.storage_dir, f"{rid}.pdf"), (old, old))
         from app.storage import LocalStorage
-        self.assertEqual(LocalStorage(self.settings.storage_dir, 24).purge(), 2)
+        self.assertEqual(LocalStorage(self.settings.storage_dir, 1).purge(), 1)
 
-    def test_thumbnail_not_found(self):
+    def test_download_not_found(self):
         for rid in ("x" * 32, "../../etc/passwd"):
-            self.assertEqual(self.client.get(f"/api/thumbnail/{rid}").status_code, 404)
+            self.assertEqual(self.client.get(f"/api/download/{rid}").status_code, 404)
 
     def test_every_response_carries_a_request_id_that_is_logged(self):
         ok = self.post(make_pdf(1)).json()
@@ -139,7 +138,7 @@ class TestSuccess(ApiTest):
     def test_upload_is_not_kept(self):
         self.post(make_pdf(1))
         results = sorted(os.listdir(self.settings.storage_dir))
-        self.assertEqual([r.rsplit(".", 1)[1] for r in results], ["jpg", "pdf"])     # only the result and thumbnail, no original file
+        self.assertEqual([r.rsplit(".", 1)[1] for r in results], ["pdf"])     # only the result, no original file and no thumbnail
 
 
 class TestErrors(ApiTest):

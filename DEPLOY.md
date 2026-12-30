@@ -41,7 +41,7 @@ at most `ZHUYIN_OCR_MONTHLY_PAGES` (default 950) a month, counted in Firestore (
 service runs with 10000 (author's decision 2026-12-27, while the free-trial credit lasts: at most about USD 13.5 a month;
 the trial ends 2027-03-22 and the account must be upgraded before then or the project is suspended).
 
-## 2. Private results bucket (24 h)
+## 2. Private results bucket (results kept an hour)
 
 ```sh
 gcloud storage buckets create gs://$BUCKET --location=$REGION \
@@ -51,7 +51,7 @@ gcloud storage buckets update gs://$BUCKET --lifecycle-file=/tmp/lifecycle.json
 ```
 
 `--soft-delete-duration=0` matters: soft delete would otherwise keep deleted results for 7 days.
-Lifecycle works in whole days, so it is only a backstop; the app enforces 24 h itself (step 7).
+Lifecycle works in whole days, so it is only a backstop; the app enforces its own limit (an hour, `ZHUYIN_RESULT_TTL_HOURS`) itself (step 7).
 
 ## 3. Firestore (daily counters)
 

@@ -126,7 +126,8 @@ function showError(err) {
   $("go").dataset.busy = "0";
   setText($("error-text"), err.message || "發生了預期之外的錯誤，請稍後再試");
   show("error", true);
-  track("convert_fail", { reason: err.code || "client" });
+  if (err.code === "expired") track("download_expired");        // (not a failed conversion: counted on its own)
+  else track("convert_fail", { reason: err.code || "client" });
   if (err.code === "too_many_pages" && err.details && err.details.total_pages) {
     offerRanges(err.details.total_pages, err.details.max_pages || MAX_PAGES);
     $("pages").focus();
@@ -150,8 +151,10 @@ function offerRanges(total, max) {
 }
 
 /* [2, 3, 4, 7] -> "2–4、7" */
+let resultExpires = 0;   // when the result on show is deleted (ms); a click after that explains instead of opening an error
 function showResult(body) {
   show("status", false);
+  resultExpires = Date.parse(body.expires_at || "") || 0;
   const n = body.source_pages.length;
   $("result-text").textContent = `轉換完成，共 ${body.output_pages} 頁`;      // no thumbnail: the preview beside it already shows the result
   const notes = [];
@@ -648,7 +651,16 @@ function upload(file, pagesParam, pageMap, layoutQuery) {
 
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
 $("go").addEventListener("click", convert);
-$("download").addEventListener("click", () => track("download"));
+$("download").addEventListener("click", (ev) => {
+  if (resultExpires && Date.now() > resultExpires - 30000) {      // deleted after an hour (or about to be)
+    ev.preventDefault();
+    show("result", false);
+    resultSig = null;                     // (so refreshing the page's state doesn't bring the old result back)
+    showError({ code: "expired", message: "這份成品已經超過 1 小時，為了保護隱私已經刪除了，請再按一次「轉換成注音版」" });
+    return;
+  }
+  track("download");
+});
 $("partial").addEventListener("change", () => { refresh(); if ($("partial").checked) $("pages").focus(); });
 $("pages").addEventListener("input", refresh);
 const drop = $("drop");

@@ -1,7 +1,7 @@
 """Zhuyin PDF service: a single FastAPI app serving the page, upload/convert and download.
 
 POST /api/convert?pages=1-5,8   body = the PDF bytes (Content-Type: application/pdf)
-GET  /api/download/{id}          download the result (valid for 24 hours)
+GET  /api/download/{id}          download the result (valid for an hour)
 GET  /healthz                    health check
 """
 import asyncio
@@ -63,7 +63,6 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 _REQ_ID = re.compile(r"^[A-Za-z0-9_-]{0,20}$")
 FEEDBACK_MSG_MIN, FEEDBACK_MSG_MAX, FEEDBACK_CONTACT_MAX = 5, 2000, 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-THUMB_DPI = 90
 PREVIEW_DPI = 150     # sharp enough to read the zhuyin when the user enlarges the preview (2026-12-28)
 PREVIEW_PAGE_TTL = 600                           # a page sent for preview is kept in memory this long (seconds), so new numbers need no new upload
 PREVIEW_PAGE_CACHE_BYTES = 200 * 1024 * 1024     # at most this much in all; the oldest pages go first (author's decision 2026-12-25)
@@ -345,13 +344,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 try:
                     with open(out_path, "rb") as f:
                         data = f.read()
-                    thumb = None
-                    try:                                   # thumbnail of the first output page (rendered by the backend; the web page never re-lays-out zhuyin)
-                        with fitz.open(out_path) as out_doc:
-                            thumb = out_doc[0].get_pixmap(dpi=THUMB_DPI, alpha=False).tobytes("jpeg", jpg_quality=80)
-                    except Exception:
-                        thumb = None                       # a failed thumbnail doesn't affect the conversion result
-                    rid = await asyncio.to_thread(storage.save, data, thumb)
+                    # (no thumbnail any more: the page stopped showing it on 2026-12-25, and it was one more copy of the
+                    # first page kept in storage; dropped 2026-12-30)
+                    rid = await asyncio.to_thread(storage.save, data)
                     expires_at = await asyncio.to_thread(storage.expires_at, rid)
                 except Exception:
                     return fail("server_error", "轉換時發生了預期之外的錯誤，請稍後再試", 500)
@@ -365,7 +360,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     "request_id": request_id,
                     "id": rid,
                     "download_url": f"/api/download/{rid}",
-                    "thumbnail_url": f"/api/thumbnail/{rid}" if thumb else None,
                     "expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
                     "total_pages": result["total_pages"],
                     "source_pages": result["source_pages"],
@@ -535,7 +529,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def download(rid: str):
         data = await asyncio.to_thread(storage.read, rid)
         if data is None:
-            return _error("not_found", "找不到這個檔案，可能已經超過 24 小時被刪除了", 404)
+            return _error("not_found", "找不到這個檔案，可能已經超過 1 小時被刪除了，請再轉換一次", 404)
         return Response(data, media_type="application/pdf",
                         headers={"Cache-Control": "no-store",
                                  "Content-Disposition": "attachment; filename=\"zhuyin.pdf\"; filename*=UTF-8''%E6%B3%A8%E9%9F%B3%E7%89%88.pdf"})
@@ -627,13 +621,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             pass                                                    # a failed write doesn't affect the user; the log still has a copy
         log_event("INFO", event="feedback", **{k: v for k, v in record.items() if k != "time"})
         return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
-
-    @app.get("/api/thumbnail/{rid}")
-    async def thumbnail(rid: str):
-        data = await asyncio.to_thread(storage.read, rid, "thumb")
-        if data is None:
-            return _error("not_found", "找不到縮圖，可能已經超過 24 小時被刪除了", 404)
-        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
     return app
