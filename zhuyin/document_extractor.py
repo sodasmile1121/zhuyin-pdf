@@ -82,7 +82,9 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
     """data: the page's text in the structure of page.get_text("dict") when it doesn't come from the PDF (a scanned page)."""
     blocks = []
     kept_lines = []   # (normalised text, bbox): lines already kept, used to filter duplicate drawing
-    for b in (data or page_text(page))["blocks"]:
+    source = data or page_text(page)          # (data itself still says whether this is a scan, below)
+    text_fonts = _text_fonts(source)
+    for b in source["blocks"]:
         if b.get("type") != 0:
             continue
         # First filter isolated digits at the page edges (page numbers, prices, barcodes) line by line, then build the paragraph text
@@ -116,12 +118,30 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             size = max(spans, key=lambda s: len(s["text"].strip()))["size"]
             vertical = _one_column(group)
             rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
-            zy_font = any(is_zhuyin_font(s.get("font", "")) and s["text"].strip() for s in spans)
+            zy_font = any(is_zhuyin_font(s.get("font", "")) and s["text"].strip() and s.get("font") not in text_fonts
+                          for s in spans)
             bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                                      max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group))
             blocks.append(TextBlock(text=text, size=size, bbox=tuple(bbox), vertical=vertical, rotated=rotated, zhuyin_font=zy_font,
                                     lines=len(group) if data is not None else 1))
     return _drop_duplicate_blocks(blocks)
+
+
+def _text_fonts(data: dict) -> set:
+    """Zhuyin fonts the page's text is set in: at least half of its Chinese characters, and forty of them (a first-grade
+    test set wholly in a font that draws each character with its zhuyin). Such text is text already with zhuyin, rewritten
+    like any other; kept as pictures it vanished from 純文字 (2026-12-30). A question font is used for a few characters."""
+    count, total = Counter(), 0
+    for b in data.get("blocks", []):
+        for l in b.get("lines", []):
+            for sp in l.get("spans", []):
+                n = sum(1 for c in sp.get("text", "") if "\u4e00" <= c <= "\u9fff")
+                total += n
+                if n and is_zhuyin_font(sp.get("font", "")):
+                    count[sp["font"]] += n
+    body = {f for f, n in count.items() if n >= 40 and n >= 0.5 * total}
+    # the body font's own variants for other readings (「文鼎標楷注音破音一」 beside 「文鼎標楷注音」) are body text too
+    return {f for f in count if any(f.startswith(b) for b in body)}
 
 
 def _one_column(lines: list) -> bool:

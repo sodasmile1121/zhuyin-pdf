@@ -23,6 +23,8 @@ class ZhuyinFonts(unittest.TestCase):
         for name in ("書法居中（注音一）", "文鼎標楷注音", "BCDJEE+BpmfZihiSans-Regular", "APFRWH+ZhuYinNREG-Md",
                      "書法中楷（注音一".encode("utf-8").decode("latin-1")):
             self.assertTrue(is_zhuyin_font(name), name)
+        self.assertTrue(is_zhuyin_font("文鼎注音窄字".encode("cp950").decode("latin-1")))   # a Big5 name read as Latin-1
+        self.assertFalse(is_zhuyin_font("標楷體".encode("cp950").decode("latin-1")))
         for name in ("標楷體", "Arial Unicode MS", "NotoSansTC-Regular", "DFKaiShu-SB-Estd-BF"):
             self.assertFalse(is_zhuyin_font(name), name)
 
@@ -118,3 +120,25 @@ class ShakyMarks(unittest.TestCase):
         ok = ("3", fitz.Rect(130, 197, 140, 213), 20, 211)
         groups = [[[han]], [[one]], [[two]], [[ok]]]
         self.assertEqual(_shaky_marks(groups), {id(one), id(two)})
+
+
+class FullFontNames(unittest.TestCase):
+    def test_a_name_cut_short_gets_the_pages_full_name(self):
+        from zhuyin.pdf_service import _full_font_names
+
+        class Page:
+            def get_fonts(self):
+                return [(1, "ttf", "Type0", "BCDIEE+書法空白加框（注音一）", "F7", "Identity-H"), (2, "ttf", "Type0", "BCDEEE+標楷體", "F3", "")]
+        data = {"blocks": [{"lines": [{"spans": [{"font": "書法空白加框（注"}, {"font": "標楷體"}]}]}]}
+        spans = _full_font_names(Page(), data)["blocks"][0]["lines"][0]["spans"]
+        self.assertEqual([sp["font"] for sp in spans], ["書法空白加框（注音一）", "標楷體"])
+        self.assertTrue(is_zhuyin_font(spans[0]["font"]))
+
+    def test_a_short_name_fitting_two_zhuyin_fonts_is_a_zhuyin_font(self):
+        from zhuyin.pdf_service import _full_font_names
+
+        class Page:
+            def get_fonts(self):
+                return [(1, "", "", "A+書法中楷加框（注音一）", "", ""), (2, "", "", "B+書法中楷加框（注音填空）", "", "")]
+        data = {"blocks": [{"lines": [{"spans": [{"font": "書法中楷加框（注"}]}]}]}
+        self.assertTrue(is_zhuyin_font(_full_font_names(Page(), data)["blocks"][0]["lines"][0]["spans"][0]["font"]))

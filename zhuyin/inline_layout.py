@@ -389,6 +389,9 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 part = []
                 i = 0
                 for ln in lines:
+                    # a mark alone on its line (vertical text: 「 」 （ ） drawn in their vertical forms, which the text
+                    # layer gives as the ordinary ones) stays as it is: drawn again it came out lying down (2026-12-30)
+                    alone = sum(1 for q in ln if q[0].strip()) == 1
                     for ch in ln:
                         c, r, size, base = ch
                         zy = readings[i].get("zy") if HAN.match(c) else ""
@@ -397,7 +400,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                             lf = local.get(id(ch), f)
                             t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
                             part.append((ch, t, zy, z))
-                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky:
+                        elif c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky and not alone:
                             part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
                 has_zy = has_zy or any(z for _c, _s, z, _zs in part)
