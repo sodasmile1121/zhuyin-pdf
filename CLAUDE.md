@@ -211,7 +211,7 @@ Note: the errors in 06 and 07 took part in rule design, so those numbers are **i
   - **Rotated text**: the text direction isn't horizontal (PyMuPDF line dir is not (1, 0))
   - **Arcs / scattered characters**: three or more horizontally adjacent small blocks of at most 2 characters
   - **Multi-column vertical text**: two or more vertical columns whose centres are less than 3 characters apart and whose vertical ranges overlap
-  - A region already inside an image is kept with that image (the text is not deleted); otherwise it is cropped into an image of its own
+  - A region already inside an image is kept with that image (the text is not deleted); otherwise it is cropped into an image of its own; a region off the page (nothing left of it once cut to the page) is skipped (rendering it divided by zero or failed in MuPDF: eleven server errors in 圖上文下 / 純文字 previews, 2026-12-29/30)
   - Two adjacent small blocks are still merged into one text line (not counted as not understood)
 - **Duplicate-text merging**: to make bold or shadow (or to overlay a zhuyin font layer), the source PDF draws the same text twice. Handling:
   - on one page, lines with identical content and an offset of at most 4 pt keep only one copy

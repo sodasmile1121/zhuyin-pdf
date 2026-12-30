@@ -516,6 +516,11 @@ def _render_regions(path: str, page_no: int, regions: List[fitz.Rect], keep: Lis
         out = []
         for k, r in enumerate(regions):
             r = fitz.Rect(r) & cp.rect
+            if r.is_empty or r.width < 1 or r.height < 1:
+                # a region off the page (text set outside it) has nothing to show: rendering it divided by zero or
+                # failed in MuPDF, a server error (2026-12-29/30)
+                out.append(None)
+                continue
             hi = bool(hires and hires[k])
             max_dpi, max_px = (TABLE_MAX_DPI, TABLE_MAX_PX) if hi else (IMAGE_MAX_DPI, IMAGE_MAX_PX)
             dpi = max(36, int(min(max_dpi, max_px / (r.width / 72))))
@@ -652,10 +657,12 @@ def extract_document(path: str, log: Optional[list] = None, pages: Optional[str]
             hires = [h for _, _, _, cl, ex in pending for h in [False] * len(cl) + [e[1] for e in ex]]
             imgs = iter(_render_regions(path, n, regions, keep_rects, hires))
             for kind, width, groups, cl, ex in pending:
-                top = [next(imgs) for _ in cl]
+                top = [im for im in (next(imgs) for _ in cl) if im is not None]
                 inline = []
                 for _, is_inline in ex:
                     im = next(imgs)
+                    if im is None:
+                        continue
                     im.inline = is_inline
                     (inline if is_inline else top).append(im)
                 if inline:                       # table: inserted among the text according to vertical position

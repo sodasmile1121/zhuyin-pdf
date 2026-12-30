@@ -182,3 +182,16 @@ class InlineKeepsWhatItCannotRedraw(unittest.TestCase):
         self.assertIn("○", [c for c, _r, _f in chars])
         ones = [(r, f) for c, r, f in chars if c == "1"]
         self.assertTrue(ones and all("Noto" not in f for _r, f in ones))                 # the 1 left as it was
+
+
+class RegionsOffThePage(unittest.TestCase):
+    def test_a_region_off_the_page_gives_no_picture_and_no_crash(self):
+        from zhuyin.document_extractor import _render_regions
+        with tempfile.TemporaryDirectory() as d:
+            doc = fitz.open()
+            doc.new_page().insert_text((72, 100), "小熊撐著雨傘", fontname="china-t", fontsize=14)
+            src = os.path.join(d, "in.pdf")
+            doc.save(src)
+            out = _render_regions(src, 0, [fitz.Rect(-80, 300, -10, 360), fitz.Rect(60, 80, 200, 110)], [])
+            self.assertIsNone(out[0])                     # off the page: nothing to show
+            self.assertIsNotNone(out[1])
