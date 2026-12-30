@@ -89,7 +89,7 @@ class GcsStorage:
         if blob is None:
             return None
         if time.time() - blob.time_created.timestamp() > self.ttl_sec:
-            blob.delete()
+            _delete(blob)
             return None
         return blob
 
@@ -105,6 +105,17 @@ class GcsStorage:
         n = 0
         for blob in self.client.list_blobs(self.bucket):
             if time.time() - blob.time_created.timestamp() > self.ttl_sec:
-                blob.delete()
-                n += 1
+                n += _delete(blob)
         return n
+
+
+def _delete(blob) -> int:
+    """Delete a stored result; one already gone counts as done. (Two purges ran at once, the app's own and Cloud
+    Scheduler's, both every ten minutes: the second got 404 for a file the first had deleted, the whole purge failed
+    with a server error and the rest stayed, 2026-12-30.)"""
+    from google.api_core.exceptions import NotFound
+    try:
+        blob.delete()
+        return 1
+    except NotFound:
+        return 0

@@ -66,6 +66,20 @@ class GcsStorageTest(unittest.TestCase):
         self.assertIsNone(self.storage.read("../etc/passwd"))
         self.assertIsNone(self.storage.read("a" * 30))
 
+    def test_a_purge_goes_on_past_a_file_another_purge_deleted(self):
+        from google.api_core.exceptions import NotFound
+        for _ in range(3):
+            self.storage.save(b"x")
+        blobs = list(self.client._bucket.blobs.values())
+        for b in blobs:
+            b.time_created = datetime.fromtimestamp(time.time() - 25 * 3600, timezone.utc)
+
+        def gone():
+            raise NotFound("No such object")
+        blobs[0].delete = gone                        # deleted meanwhile by the other purge
+        self.assertEqual(self.storage.purge(), 2)
+        self.assertEqual(len(self.client._bucket.blobs), 1)   # only the one already gone (in the fake) is left listed
+
     def test_expired_is_refused_and_purged(self):
         rid = self.storage.save(b"x", b"y")
         for b in self.client._bucket.blobs.values():
