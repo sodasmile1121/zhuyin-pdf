@@ -71,6 +71,18 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
             return
         budget = go[1]
         last = [0.0]
+        # pages that carry a rotation (a scan saved sideways and turned by /Rotate): the turn is baked into the page first,
+        # so the recognised boxes, the text and what we draw all share the upright page (2026-12-31: two scanned tests
+        # came out sideways, their zhuyin scattered over the page)
+        with fitz.open(in_path) as d:
+            rotated = [p.number for p in d if p.rotation]
+            if rotated:
+                for n in rotated:
+                    d[n].remove_rotation()
+                upright = os.path.join(os.path.dirname(out_path), "upright.pdf")
+                d.save(upright)
+        if rotated:
+            in_path = upright
 
         def progress(stage, done, total):              # at most a few messages a second: the parent passes them on to the page
             now = time.monotonic()
@@ -99,6 +111,12 @@ def _child(conn, in_path: str, out_path: str, pages: Optional[str], options: Opt
                                     lookup, store, budget, progress)
             scans = {no: lines for no, lines in r["lines"].items() if lines}
             ocr_info = {"sent": 0, "over_budget": r["over_budget"], "failed": r["failed"], "found": len(scans)}
+            turned = {no: t for no, t in r["turns"].items() if t and no in scans}
+            if turned:                                 # text running sideways or upside down: the page is turned upright first
+                from zhuyin.scan_ocr import turn_pages
+                upright = os.path.join(os.path.dirname(out_path), "turned.pdf")
+                turn_pages(in_path, upright, turned)
+                in_path = upright
             tilted = {no: a for no, a in r["angles"].items() if a and no in scans}
             if tilted:                                 # tilted scans are turned straight first (the text was read off them that way)
                 from zhuyin.scan_ocr import straighten_pages

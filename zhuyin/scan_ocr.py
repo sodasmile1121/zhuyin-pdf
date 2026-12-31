@@ -155,6 +155,70 @@ def _box(b: dict, k: float, turn=None) -> tuple:
     return (min(xs) * k, min(ys) * k, max(xs) * k, max(ys) * k)
 
 
+def text_turn(resp: dict) -> int:
+    """How far the page must be turned clockwise (0, 90, 180 or 270 degrees) for most of its text to read upright. The
+    service gives each character's corners in reading order (0 is the top left of the character as read), so the
+    direction from corner 0 to corner 1 is the way the text runs on the picture."""
+    votes = {0: 0, 90: 0, 180: 0, 270: 0}
+    pages = resp.get("fullTextAnnotation", {}).get("pages", [])
+    for block in (pages[0].get("blocks", []) if pages else []):
+        for para in block.get("paragraphs", []):
+            for word in para.get("words", []):
+                for sym in word.get("symbols", []):
+                    vs = sym.get("boundingBox", {}).get("vertices", [])
+                    if len(vs) != 4:
+                        continue
+                    dx = vs[1].get("x", 0) - vs[0].get("x", 0)
+                    dy = vs[1].get("y", 0) - vs[0].get("y", 0)
+                    if abs(dx) >= abs(dy):
+                        votes[0 if dx > 0 else 180] += 1
+                    else:               # running down the picture: turned a quarter clockwise, so turn it back (270)
+                        votes[270 if dy > 0 else 90] += 1
+    total = sum(votes.values())
+    best = max(votes, key=votes.get)
+    return best if total >= 20 and votes[best] >= 0.6 * total else 0
+
+
+def turn_response(resp: dict, turn: int) -> dict:
+    """The service's answer as it would be for the picture turned clockwise by `turn` degrees (the corners keep their
+    reading order, so they stay the corners of the upright character)."""
+    import copy
+    if not turn:
+        return resp
+    resp = copy.deepcopy(resp)
+    pages = resp.get("fullTextAnnotation", {}).get("pages", [])
+    if not pages:
+        return resp
+    w, h = pages[0].get("width", 0), pages[0].get("height", 0)
+    move = {90: lambda x, y: (h - y, x), 180: lambda x, y: (w - x, h - y), 270: lambda x, y: (y, w - x)}[turn]
+
+    def fix(node):
+        for v in node.get("boundingBox", {}).get("vertices", []):
+            v["x"], v["y"] = move(v.get("x", 0), v.get("y", 0))
+    for block in pages[0].get("blocks", []):
+        fix(block)
+        for para in block.get("paragraphs", []):
+            fix(para)
+            for word in para.get("words", []):
+                fix(word)
+                for sym in word.get("symbols", []):
+                    fix(sym)
+    if turn in (90, 270):
+        pages[0]["width"], pages[0]["height"] = h, w
+    return resp
+
+
+def turn_pages(in_path: str, out_path: str, turns: Dict[int, int]) -> None:
+    """A copy of the PDF with the given pages (1-based) turned clockwise and the turn made part of the page, so the page
+    and its picture are upright (a scan saved sideways, or one whose /Rotate points the wrong way)."""
+    with fitz.open(in_path) as doc:
+        for no, turn in turns.items():
+            page = doc[no - 1]
+            page.set_rotation((page.rotation + turn) % 360)
+            page.remove_rotation()
+        doc.save(out_path, garbage=3, deflate=True)
+
+
 SKEW_MIN, SKEW_MAX = 0.3, 10.0     # degrees: a tilt smaller than this is left alone, a bigger one is not a tilted scan
 
 
@@ -1031,12 +1095,13 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
                     store: Callable[[str, dict], None], budget: int, progress: Callable = None) -> dict:
     """Recognise the given pages (1-based) of the open document. A page already recognised (lookup by the hash of its
     picture) costs nothing; at most `budget` pages are sent to the service.
-    Returns {"lines": {page: [line, ...]}, "sent": n, "over_budget": [pages], "failed": [pages]}."""
+    Returns {"lines": {page: [line, ...]}, "angles": {page: tilt}, "turns": {page: quarter turn clockwise}, "sent": n,
+    "over_budget": [pages], "failed": [pages]}; the lines of a page with a turn lie on the page turned (turn_pages)."""
     tick = progress or (lambda *a: None)
     pictures = {}
     for no in page_numbers:
         pictures[no] = page_picture(doc[no - 1])
-    result = {"lines": {}, "angles": {}, "sent": 0, "over_budget": [], "failed": []}
+    result = {"lines": {}, "angles": {}, "turns": {}, "sent": 0, "over_budget": [], "failed": []}
     todo = []
     for no in page_numbers:
         key = picture_key(pictures[no])
@@ -1044,6 +1109,7 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
         if hit is not None:
             result["lines"][no] = hit["lines"]
             result["angles"][no] = hit.get("angle", 0.0)
+            result["turns"][no] = hit.get("turn", 0)
         elif len(todo) < budget:
             todo.append((no, key))
         else:
@@ -1059,9 +1125,11 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
         no, key = item
         try:
             resp = annotate(pictures[no])
+            turn = text_turn(resp)
+            resp = turn_response(resp, turn)
             angle = skew_angle(resp)
             angle = angle if SKEW_MIN <= abs(angle) <= SKEW_MAX else 0.0
-            return no, key, {"lines": lines_from_vision(resp, angle=angle), "angle": angle}
+            return no, key, {"lines": lines_from_vision(resp, angle=angle), "angle": angle, "turn": turn}
         except Exception:
             return no, key, None
     done = 0
@@ -1075,7 +1143,7 @@ def recognise_pages(doc, page_numbers: List[int], client, lookup: Callable[[str]
             if got is None:
                 result["failed"].append(no)
                 continue
-            result["lines"][no], result["angles"][no] = got["lines"], got["angle"]
+            result["lines"][no], result["angles"][no], result["turns"][no] = got["lines"], got["angle"], got["turn"]
             store(key, got)
     return result
 

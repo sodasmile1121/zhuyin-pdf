@@ -430,6 +430,27 @@ class TestPreviewPageCache(ApiTest):
         self.assertEqual(c.size, 0)
 
 
+class TestRotatedPages(ApiTest):
+    def test_a_page_turned_by_its_rotate_flag_is_converted_upright(self):
+        """A page stored sideways and set right by /Rotate (2026-12-31): its text read as rotated text, and the file was
+        refused as 「可能是純圖片」. The turn is made part of the page first, so the page is read as it is seen."""
+        src = fitz.open()
+        p = src.new_page()
+        for i in range(3):
+            p.insert_text((60, 90 + 40 * i), "小熊撐著一把又大又紅的雨傘，慢慢地走回家。", fontname="china-t", fontsize=14)
+        doc = fitz.open()
+        q = doc.new_page(width=842, height=595)
+        q.show_pdf_page(q.rect, src, 0, rotate=90)
+        q.set_rotation(90)
+        for mode in ("inline", "keep", "reflow"):
+            r = self.client.post(f"/api/convert?mode={mode}", content=doc.tobytes(), headers=PDF)
+            self.assertEqual(r.status_code, 200, (mode, r.text))
+            out = fitz.open(stream=self.client.get(r.json()["download_url"]).content, filetype="pdf")
+            page = out[0]
+            self.assertEqual((page.rotation, page.rect.width < page.rect.height), (0, True), mode)
+            self.assertIn("ㄒㄩㄥˊ", page.get_text().replace("\n", ""), mode)
+
+
 class TestNoChinese(ApiTest):
     @staticmethod
     def english_page_pdf(pages=1):

@@ -270,6 +270,39 @@ def test_a_tilted_scan_is_measured_and_straightened():
         assert min(pix.samples) < 100
 
 
+def test_a_sideways_scan_is_turned_upright(tmp_path):
+    """A scan lying on its side (no /Rotate to say so; 2026-12-31): which way the text runs is read from the service's
+    answer, the page is turned upright and the boxes with it."""
+    from PIL import Image
+    src = _source(lines=(SENT, "大家一起走回家，一路上說說笑笑。"))
+    pix = src[0].get_pixmap(dpi=200)
+    im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).rotate(90, expand=True)   # a quarter anticlockwise
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    scan = fitz.open()
+    scan.new_page(width=src[0].rect.height, height=src[0].rect.width).insert_image(fitz.Rect(0, 0, src[0].rect.height, src[0].rect.width), stream=buf.getvalue())
+    scan.save(tmp_path / "in.pdf")
+    upright = _vision_answer(src[0])
+    sideways = so.turn_response(upright, 270)          # the same answer for the picture lying on its side
+    assert so.text_turn(upright) == 0 and so.text_turn(sideways) == 90
+    back = so.turn_response(sideways, 90)
+    assert back["fullTextAnnotation"]["pages"][0]["width"] == upright["fullTextAnnotation"]["pages"][0]["width"]
+    so.turn_pages(str(tmp_path / "in.pdf"), str(tmp_path / "up.pdf"), {1: 90})
+    page = fitz.open(tmp_path / "up.pdf")[0]
+    assert page.rotation == 0 and page.rect.width < page.rect.height
+    lines = so.lines_from_vision(back)
+    assert han("".join(ln["text"] for ln in lines)) == han(SENT + "大家一起走回家，一路上說說笑笑。")
+    for ln in lines:                                   # each line's box sits on its text on the page turned upright
+        box = fitz.Rect(ln["bbox"])
+        assert box.width > box.height
+        assert min(page.get_pixmap(dpi=72, clip=box, colorspace=fitz.csGRAY).samples) < 100
+
+
+def test_a_page_with_little_text_is_not_turned():
+    few = so.turn_response(_answer([("大家好", 60, 90, 14)]), 270)
+    assert so.text_turn(few) == 0
+
+
 def test_fill_in_template_stays_but_labels_get_zhuyin():
     doc = fitz.open()
     p = doc.new_page()
