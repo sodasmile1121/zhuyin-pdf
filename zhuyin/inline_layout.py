@@ -33,6 +33,13 @@ ZY_COLUMN = 1.75      # the width of a zhuyin column (with its tone) in zhuyin s
 # drawn again at the same scale as the characters (so a line keeps one proportion), except the marks of a blank to fill in:
 # made smaller they would no longer join into a line, nor sit where the answer goes
 LEAVE = set("＿_﹍﹏‾—─━－–-") | {" ", "\u3000"}
+# brackets and quotes: one lying flat (much wider than tall) is drawn in its vertical form (︵ ︶ ﹁ ﹂), which the service and
+# the text layer give as the ordinary one; drawn again it came out standing up (2026-12-31, a vertical answer key)
+FLAT_MARKS = set("（）()「」『』【】〈〉《》〔〕［］[]｛｝{}︵︶﹁﹂﹃﹄︹︺︻︼︿﹀︽︾")
+
+
+def _lying_flat(c: str, r) -> bool:
+    return c in FLAT_MARKS and r.width > 1.8 * r.height
 _INK: Dict[str, tuple] = {}
 
 
@@ -361,10 +368,20 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             KEEP.clear()
             ALL.clear()
             marks_of = []
+            columns = False
             if scans and no in scans:
                 from zhuyin.scan_ocr import analyse_scan
                 scan = analyse_scan(page, scans[no])
                 groups, paper_of, marks_of = _scan_groups(scan, page)
+                # a page set in columns (most characters alone on their line): the service reads the flat brackets of
+                # neighbouring columns across as one line, and the marks it "missed" there are pieces of other columns:
+                # pasted back smaller they cut characters in half (2026-12-31, a vertical answer key)
+                # digits and marks of such a page stay as they are too: a 「14」 set across a column came out small and apart,
+                # a bracket the service saw standing up was drawn standing up
+                han = [len([q for q in ln if HAN.match(q[0])]) for g in groups for ln in g]
+                columns = sum(1 for n in han if n == 1) > 0.6 * max(1, sum(1 for n in han if n))
+                if columns:
+                    marks_of = []
                 info["regions"] += scan.kept_regions
                 shaky = _shaky_marks(groups)
             else:
@@ -433,7 +450,7 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                             t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
                             part.append((ch, t, zy, z))
                         elif (c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky and not alone
-                              and not HAN.match(c) and _drawable(c)):
+                              and not HAN.match(c) and not _lying_flat(c, r) and not columns and _drawable(c)):
                             part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
                 has_zy = has_zy or any(z for _c, _s, z, _zs in part)

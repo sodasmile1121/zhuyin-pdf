@@ -312,12 +312,34 @@ def _cover(page, erase: list) -> None:
             for st in strips[1:]:
                 out = ImageChops.lighter(out, st)
             return out
+
+        def side(cols):                        # the same beside the rect: per row the lightest of a few columns
+            cols = [c for c in cols if 0 <= c < im.width]
+            if not cols:
+                return None
+            strips = [im.crop((c, y0, c + 1, y1)) for c in cols]
+            out = strips[0]
+            for st in strips[1:]:
+                out = ImageChops.lighter(out, st)
+            return out
+
+        def light(*parts):                     # the darkest point: one stroke of a neighbour is enough to streak a patch
+            parts = [q.convert("L").getextrema()[0] for q in parts if q is not None]
+            return min(parts) if parts else 0
+        w, h = x1 - x0, y1 - y0
+        flat = Image.new("RGB", (w, 1), tuple(int(v * 255) for v in colour))
         top, bottom = edge(range(y0 - 4, y0 - 1)), edge(range(y1 + 1, y1 + 4))
-        flat = Image.new("RGB", (x1 - x0, 1), tuple(int(v * 255) for v in colour))
-        top, bottom = top or bottom or flat, bottom or top or flat
-        h = y1 - y0
-        mask = Image.linear_gradient("L").resize((x1 - x0, h))
-        patch = Image.composite(bottom.resize((x1 - x0, h)), top.resize((x1 - x0, h)), mask)
+        left, right = side(range(x0 - 4, x0 - 1)), side(range(x1 + 1, x1 + 4))
+        if (left or right) and light(left, right) > light(top, bottom) + 40:
+            # what lies beside it is clearly the lighter: in vertical text the characters above and below are ink, the
+            # paper is between the columns (2026-12-31: every character of a vertical answer key left a dark smudge)
+            left, right = left or right, right or left
+            mask = Image.linear_gradient("L").rotate(90, expand=True).resize((w, h))   # dark at the left
+            patch = Image.composite(right.resize((w, h)), left.resize((w, h)), mask)
+        else:
+            top, bottom = top or bottom or flat, bottom or top or flat
+            mask = Image.linear_gradient("L").resize((w, h))
+            patch = Image.composite(bottom.resize((w, h)), top.resize((w, h)), mask)
         if layer is None:
             # transparent, but with the page's own colours: where the picture is smoothed at a patch's edge it blends
             # with them (transparent black there left a grey outline round every patch)

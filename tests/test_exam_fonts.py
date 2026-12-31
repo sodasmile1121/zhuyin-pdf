@@ -195,3 +195,29 @@ class RegionsOffThePage(unittest.TestCase):
             out = _render_regions(src, 0, [fitz.Rect(-80, 300, -10, 360), fitz.Rect(60, 80, 200, 110)], [])
             self.assertIsNone(out[0])                     # off the page: nothing to show
             self.assertIsNotNone(out[1])
+
+
+class VerticalScans(unittest.TestCase):
+    """A scanned answer key set in columns (2026-12-31)."""
+
+    def test_flat_brackets_are_vertical_forms_and_stay(self):
+        from zhuyin.inline_layout import _lying_flat
+        self.assertTrue(_lying_flat("（", fitz.Rect(0, 0, 13, 4)))       # ︵ read as （
+        self.assertFalse(_lying_flat("（", fitz.Rect(0, 0, 5, 14)))
+        self.assertFalse(_lying_flat("一", fitz.Rect(0, 0, 13, 2)))
+
+    def test_a_character_in_a_column_is_covered_with_the_paper_beside_it(self):
+        """Above and below a character in a column are other characters: the patch takes the paper between the columns
+        (taken from above and below, each covered character left a dark streak)."""
+        from zhuyin.overlay_layout import _cover
+        doc = fitz.open()
+        page = doc.new_page(width=200, height=300)
+        for i in range(8):                                    # a column of black squares, close together
+            page.draw_rect(fitz.Rect(90, 40 + 22 * i, 110, 60 + 22 * i), color=None, fill=(0, 0, 0))
+        img = fitz.open()                                     # as a scan: the page as one picture
+        scan = img.new_page(width=200, height=300)
+        scan.insert_image(scan.rect, pixmap=page.get_pixmap(dpi=100))
+        target = fitz.Rect(90, 106, 110, 126)
+        _cover(scan, [(target, (1, 1, 1))])
+        pix = scan.get_pixmap(dpi=100, clip=target + (2, 2, -2, -2), colorspace=fitz.csGRAY)
+        self.assertGreater(min(pix.samples), 200)
