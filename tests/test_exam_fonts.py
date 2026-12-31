@@ -221,3 +221,83 @@ class VerticalScans(unittest.TestCase):
         _cover(scan, [(target, (1, 1, 1))])
         pix = scan.get_pixmap(dpi=100, clip=target + (2, 2, -2, -2), colorspace=fitz.csGRAY)
         self.assertGreater(min(pix.samples), 200)
+
+
+class SchoolTests1231(unittest.TestCase):
+    """50 tests from another test bank (2026-12-31)."""
+
+    def test_text_under_a_white_box_is_not_read(self):
+        """A test's 「單位：公尺」 under a white box (and answers under white boxes): 字旁注音 wrote them on top."""
+        from zhuyin.pdf_service import page_text
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), "小熊撐著雨傘", fontname="china-t", fontsize=14)
+        page.insert_text((72, 200), "單位公尺", fontname="china-t", fontsize=14)
+        page.draw_rect(fitz.Rect(60, 180, 200, 210), color=None, fill=(1, 1, 1))
+        text = "".join(c["c"] for b in page_text(page, "rawdict")["blocks"] for l in b.get("lines", [])
+                       for s in l["spans"] for c in s["chars"])
+        self.assertIn("小熊撐著雨傘", text)
+        self.assertNotIn("公尺", text)
+        dict_text = "".join(s["text"] for b in page_text(page)["blocks"] for l in b.get("lines", []) for s in l["spans"])
+        self.assertNotIn("公尺", dict_text)
+
+    def test_more_zhuyin_font_names(self):
+        for name in ("書法中楷（破音二）", "StdKaiZuinnEG-Md"):
+            self.assertTrue(is_zhuyin_font(name), name)
+        self.assertFalse(is_zhuyin_font("DFKaiShu-SB-Estd-BF"))
+
+    def test_ink_between_characters_means_zhuyin_is_already_there(self):
+        """A phone photo of text printed with zhuyin too small to be read: the gaps between characters hold ink."""
+        from zhuyin.scan_ocr import zhuyin_between
+        doc = fitz.open()
+        page = doc.new_page()
+        chars = []
+        for i, c in enumerate("口試等待期間的秩序"):
+            x = 60 + i * 24
+            page.insert_text((x, 100), c, fontname="china-t", fontsize=14)
+            chars.append((c, (x, 88, x + 14, 102)))
+        plain = [{"chars": list(chars), "text": "口試等待期間的秩序"}]
+        self.assertFalse(zhuyin_between(page, plain, []))
+        for i in range(8):                                  # tiny marks in each gap, where zhuyin would be
+            x = 60 + i * 24 + 16
+            page.draw_rect(fitz.Rect(x, 90, x + 4, 98), color=None, fill=(0, 0, 0))
+        self.assertTrue(zhuyin_between(page, plain, []))
+
+    def test_coloured_ink_is_told_from_black_print(self):
+        from zhuyin.inline_layout import _coloured_ink
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), "課", fontname="china-t", fontsize=20, color=(0.1, 0.2, 0.9))
+        page.insert_text((72, 150), "課", fontname="china-t", fontsize=20)
+        blue = ("課", fitz.Rect(72, 82, 92, 102), 20, 0)
+        black = ("課", fitz.Rect(72, 132, 92, 152), 20, 0)
+        got = _coloured_ink(page, [[[blue, black]]])
+        self.assertIn(id(blue), got)
+        self.assertNotIn(id(black), got)
+
+    def test_a_paragraph_with_no_chinese_is_left_as_it_is(self):
+        """字旁注音 draws nothing again in English or numbers alone (a handwritten English answer came out jumbled)."""
+        from zhuyin.pipeline import convert_pdf
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), "小熊撐著一把又大又紅的雨傘。", fontname="china-t", fontsize=14)
+        page.insert_text((72, 200), "What do you want?", fontname="helv", fontsize=14)
+        d = tempfile.mkdtemp()
+        doc.save(os.path.join(d, "in.pdf"))
+        convert_pdf(os.path.join(d, "in.pdf"), os.path.join(d, "out.pdf"), None, None, "inline")
+        out = fitz.open(os.path.join(d, "out.pdf"))[0]
+        spans = [s for b in out.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+        english = [s for s in spans if "want" in s["text"]]
+        self.assertTrue(english and all("Noto" not in s["font"] and abs(s["size"] - 14) < 0.5 for s in english))
+        self.assertTrue(any("Noto" in s["font"] for s in spans if "熊" in s["text"]))
+
+    def test_a_zhuyin_font_family_carries_the_text_together(self):
+        """書法中楷（注音一） and （破音二） each under half the page, together the body: written again, not kept as pictures."""
+        from zhuyin.document_extractor import _text_fonts
+        span = lambda font, text: {"font": font, "text": text}
+        data = {"blocks": [{"lines": [{"spans": [span("書法中楷（注音一）", "小熊撐著一把又大又紅的雨傘慢慢地走回家" * 2),
+                                                 span("書法中楷（破音二）", "大家一起走回家一路上說說笑笑真開心呀" * 2),
+                                                 span("DFKaiShu-SB-Estd-BF", "老師說今天要考試請大家好好準備" * 2)]}]}]}
+        self.assertEqual(_text_fonts(data), {"書法中楷（注音一）", "書法中楷（破音二）"})
+        self.assertFalse(is_zhuyin_font("書法中楷（破音二）", readings=False))
+        self.assertTrue(is_zhuyin_font("書法中楷（注音一）", readings=False))

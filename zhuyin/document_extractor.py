@@ -118,7 +118,7 @@ def _text_blocks(page, data: Optional[dict] = None) -> List[TextBlock]:
             size = max(spans, key=lambda s: len(s["text"].strip()))["size"]
             vertical = _one_column(group)
             rotated = any(abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0 for l in group)
-            zy_font = any(is_zhuyin_font(s.get("font", "")) and s["text"].strip() and s.get("font") not in text_fonts
+            zy_font = any(is_zhuyin_font(s.get("font", ""), readings=False) and s["text"].strip() and s.get("font") not in text_fonts
                           for s in spans)
             bbox = b["bbox"] if group is lines else (min(l["bbox"][0] for l in group), min(l["bbox"][1] for l in group),
                                                      max(l["bbox"][2] for l in group), max(l["bbox"][3] for l in group))
@@ -139,9 +139,29 @@ def _text_fonts(data: dict) -> set:
                 total += n
                 if n and is_zhuyin_font(sp.get("font", "")):
                     count[sp["font"]] += n
-    body = {f for f, n in count.items() if n >= 40 and n >= 0.5 * total}
+    # counted by family: a test's text is often spread over a family's variants for other readings (書法中楷（注音一）,
+    # （破音一）, （破音二）: none of them half the page, so all were kept as pictures and 純文字 lost them, 2026-12-31)
+    fam = Counter()
+    for f, n in count.items():
+        fam[_font_family(f)] += n
+    body = {k for k, n in fam.items() if n >= 40 and n >= 0.5 * total}
     # the body font's own variants for other readings (「文鼎標楷注音破音一」 beside 「文鼎標楷注音」) are body text too
-    return {f for f in count if any(f.startswith(b) for b in body)}
+    return {f for f in count if _font_family(f) in body or any(f.startswith(b) for b in body)}
+
+
+def _font_family(name: str) -> str:
+    """書法中楷（破音二） -> 書法中楷; 文鼎標楷注音破音一 -> 文鼎標楷注音; StdKaiZuinn2EG-Md -> StdKaiZuinnEG-Md (names often come
+    as UTF-8 or Big5 read as Latin-1)."""
+    for enc in ("utf-8", "cp950"):
+        try:
+            name = name.encode("latin-1").decode(enc)
+            break
+        except (UnicodeError, AttributeError):
+            continue
+    for cut in ("（", "(", "破音"):
+        if cut in name:
+            name = name.split(cut, 1)[0]
+    return re.sub(r"[0-9]", "", name)          # StdKaiZuinn1EG-Md (a variant for other readings) -> StdKaiZuinnEG-Md
 
 
 def _one_column(lines: list) -> bool:

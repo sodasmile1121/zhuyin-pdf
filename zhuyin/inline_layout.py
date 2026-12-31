@@ -164,6 +164,38 @@ def _unread_marks(ln: dict) -> list:
     return out
 
 
+def _on_han_row(lines, rows) -> bool:
+    """Every line of the paragraph sits on a row of Chinese text (its middle between that row's top and bottom)."""
+    for ln in lines:
+        mid = (min(r.y0 for _c, r, *_ in ln) + max(r.y1 for _c, r, *_ in ln)) / 2
+        if not any(y0 <= mid <= y1 for y0, y1 in rows):
+            return False
+    return True
+
+
+def _coloured_ink(page, groups) -> set:
+    """Characters of a scan written in coloured ink: their dark pixels are mostly far from grey (red, blue pen)."""
+    pix = page.get_pixmap(dpi=72, alpha=False)
+    w, h, sm = pix.width, pix.height, pix.samples
+    out = set()
+    for lines in groups:
+        for ln in lines:
+            for ch in ln:
+                r = ch[1]
+                x0, y0, x1, y1 = max(0, int(r.x0)), max(0, int(r.y0)), min(w, int(r.x1) + 1), min(h, int(r.y1) + 1)
+                n = chroma = 0
+                for y in range(y0, y1):
+                    row = y * w * 3
+                    for x in range(x0, x1):
+                        R, G, B = sm[row + 3 * x], sm[row + 3 * x + 1], sm[row + 3 * x + 2]
+                        if 0.3 * R + 0.59 * G + 0.11 * B < 170:
+                            n += 1
+                            chroma += max(R, G, B) - min(R, G, B)
+                if n >= 3 and chroma / n > 70:
+                    out.add(id(ch))
+    return out
+
+
 _GLYPHS = None
 
 
@@ -368,22 +400,21 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
             KEEP.clear()
             ALL.clear()
             marks_of = []
-            columns = False
+            inked = set()
             if scans and no in scans:
                 from zhuyin.scan_ocr import analyse_scan
                 scan = analyse_scan(page, scans[no])
                 groups, paper_of, marks_of = _scan_groups(scan, page)
-                # a page set in columns (most characters alone on their line): the service reads the flat brackets of
-                # neighbouring columns across as one line, and the marks it "missed" there are pieces of other columns:
-                # pasted back smaller they cut characters in half (2026-12-31, a vertical answer key)
-                # digits and marks of such a page stay as they are too: a 「14」 set across a column came out small and apart,
-                # a bracket the service saw standing up was drawn standing up
-                han = [len([q for q in ln if HAN.match(q[0])]) for g in groups for ln in g]
-                columns = sum(1 for n in han if n == 1) > 0.6 * max(1, sum(1 for n in han if n))
-                if columns:
-                    marks_of = []
+                # digits, punctuation and marks of a scan stay as they are, and nothing the service missed is pasted back
+                # smaller (2026-12-31): handwritten answers came back as black type at odd sizes, a 「14」 set across a
+                # column small and apart, a flat bracket standing up, and on a page in columns the marks "missed" were
+                # pieces of other columns (the service reads neighbouring columns' brackets across as one line)
+                marks_of = []
                 info["regions"] += scan.kept_regions
                 shaky = _shaky_marks(groups)
+                # written in coloured ink (answers in red or blue pen, a teacher's marks): left as it is, not drawn again in
+                # black type (2026-12-31: an answer key's 「課P26」 in blue came back printed)
+                inked = _coloured_ink(page, groups)
             else:
                 groups, paper_of = _pdf_groups(page, skip), {}
                 shaky = _shaky_marks(groups)   # (a Word 「①」 is a 「○」 with a small 「1」 set inside it)
@@ -398,6 +429,8 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                 sizes = sorted(ch[2] for ln in lines for ch in ln)
                 return sizes[len(sizes) // 2]
             own = [(size_of(lines), _scale(lines, ratio)) for lines in groups]
+            han_rows = [(min(r.y0 for _c, r, *_ in ln), max(r.y1 for _c, r, *_ in ln)) for lines in groups for ln in lines
+                        if any(HAN.match(q[0]) for q in ln)]
             for gi, lines in enumerate(groups):
                 text = "".join(c for ln in lines for c, *_ in ln)
                 readings = annotate(text)
@@ -406,6 +439,11 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                     continue
                 if not any(HAN.match(c) for c in text):
                     skip["no_han"] += 1
+                    # English, numbers: nothing to add, so nothing is drawn again (a handwritten English answer came out
+                    # jumbled, an answer key's fractions changed their look, 2026-12-31); in a PDF, unless it stands on a
+                    # row with Chinese (「第 6 單元」 with the 6 a paragraph of its own: it shrinks with its row)
+                    if scan is not None or not _on_han_row(lines, han_rows):
+                        continue
                 sz = own[gi][0]
                 if own[gi][1] < MIN_SCALE:                 # set too tight for any zhuyin (tiny print): left as it is
                     info["regions"] += 1
@@ -443,14 +481,14 @@ def render_inline_page(path: str, pages: str, painter, annotate: Callable[[str],
                     alone = sum(1 for q in ln if q[0].strip()) == 1
                     for ch in ln:
                         c, r, size, base = ch
-                        zy = readings[i].get("zy") if HAN.match(c) and _drawable(c) else ""
+                        zy = readings[i].get("zy") if HAN.match(c) and _drawable(c) and id(ch) not in inked else ""
                         i += 1
                         if zy:
                             lf = local.get(id(ch), f)
                             t, z = _sizes(lf * ratio * size, lf * size, pitch, ratio)
                             part.append((ch, t, zy, z))
                         elif (c not in LEAVE and not ZY.match(c) and c not in "ˊˇˋ˙" and id(ch) not in shaky and not alone
-                              and not HAN.match(c) and not _lying_flat(c, r) and not columns and _drawable(c)):
+                              and not HAN.match(c) and not _lying_flat(c, r) and scan is None and _drawable(c)):
                             part.append((ch, f * size * k_par, "", 0))   # digits, punctuation, brackets: the same scale
                 jobs += part
                 has_zy = has_zy or any(z for _c, _s, z, _zs in part)

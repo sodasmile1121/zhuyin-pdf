@@ -75,6 +75,34 @@ def has_zhuyin(lines) -> bool:
     han = [i for i, c in enumerate(text) if HAN.match(c)]
     followed = sum(1 for i in han if i + 1 < len(text) and ZY_LETTER.match(text[i + 1]))
     return followed >= 3 and followed >= 0.5 * len(han)
+def zhuyin_between(page, lines, fine: list) -> bool:
+    """Text printed with zhuyin the service did not read (too small in a phone's photo; 2026-12-31: a test set in a
+    zhuyin font came back with the old zhuyin half covered beside the new): there is ink in the gaps between its
+    characters, where plain text has none. At least four gaps a character wide enough, seven in ten of them inked.
+    fine: [the page at 144 dpi, grey], rendered the first time it is needed."""
+    gaps = inked = 0
+    for ln in lines:
+        cs = [(c, fitz.Rect(b)) for c, b in ln.get("chars", []) if b]
+        for (a, ra), (b, rb) in zip(cs, cs[1:]):
+            if not (HAN.match(a) and HAN.match(b)):
+                continue
+            g = fitz.Rect(ra.x1 + 0.5, ra.y0, rb.x0 - 0.5, ra.y1)
+            if g.width < 0.15 * ra.height or g.width > 1.5 * ra.height:
+                continue
+            if not fine:
+                fine.append(page.get_pixmap(dpi=144, colorspace=fitz.csGRAY, alpha=False))
+            pix = fine[0]
+            k = 2
+            w, h, sm = pix.width, pix.height, pix.samples
+            dark = 0
+            for y in range(max(0, int(g.y0 * k)), min(h, int(g.y1 * k) + 1)):
+                for x in range(max(0, int(g.x0 * k)), min(w, int(g.x1 * k) + 1)):
+                    dark += sm[y * w + x] < 110
+            gaps += 1
+            inked += dark >= 3
+    return gaps >= 4 and inked >= 0.7 * gaps
+
+
 HAN = re.compile(r"[㐀-鿿\U00020000-\U0002ffff]")
 OPENING = "（(「『【〈《"
 CLOSING = "）)」』】〉》"
@@ -616,6 +644,7 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
     # its own copies: the lines are worked on below (marks covered, a full stop put back), and the same lines are analysed
     # more than once (the conversion first looks for unread table cells, then lays the page out)
     lines = [dict(l, chars=list(l["chars"]), cover=list(l.get("cover", []))) for l in lines]
+    fine = []                                  # the page at 144 dpi, when a paragraph's gaps are looked at
     pix = page.get_pixmap(dpi=2 * LAYOUT_DPI, colorspace=fitz.csRGB, alpha=False)
     big = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     w, h, k = pix.width // 2, pix.height // 2, LAYOUT_DPI / 72.0
@@ -964,7 +993,7 @@ def _analyse_scan(page, lines: List[dict]) -> ScanLayout:
                     steps += 1
                     edges += max(abs(a[0] - c2[0]), abs(a[1] - c2[1]), abs(a[2] - c2[2])) > INK_LEVEL
         busy = steps > 0 and edges / steps > BUSY_SHARE
-        zy = has_zhuyin(ls)
+        zy = has_zhuyin(ls) or zhuyin_between(page, ls, fine)
         # on a picture book's page a short string with no Chinese characters (「88」 read off two little figures) is part of
         # the picture: it is left alone (not covered, not rewritten, not counted)
         if out.picture_page and not any(HAN.match(c) for l in ls for c in l["text"]) and sum(len(l["text"].strip()) for l in ls) <= 4:

@@ -213,7 +213,7 @@ def _cell_texts(page, grid: list, scan=None) -> list:
             for l in b.get("lines", []):
                 if abs(l["dir"][1]) > 0.05 or l["dir"][0] < 0:
                     continue                                     # rotated text stays as it is
-                if any(is_zhuyin_font(sp.get("font", "")) and sp["text"].strip() for sp in l["spans"]):
+                if any(is_zhuyin_font(sp.get("font", ""), readings=False) and sp["text"].strip() for sp in l["spans"]):
                     r = fitz.Rect(l["bbox"])
                     zy_marks.append(fitz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))
                     continue
